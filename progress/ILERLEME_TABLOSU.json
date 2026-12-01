@@ -360,11 +360,11 @@
       "modules": [
         "MOD-015"
       ],
-      "status": "086+087+088 kurulumu, izole yedek/restore/epoch kurtarma, uzak SSH preflight + HTTPS allowlist ve üretim runbook tamamlandı",
-      "ready": "086+087+088+089 canlı kurulumu, taze boot clock epoch/sample aktivasyonu, OWNER_AUTH signer enrollment, PG soğuk restart sürekliliği, izole pg_basebackup/pg_verifybackup + restore sonrası clock epoch invalidation, uzak üretim SSH host takma adı (--remote-ssh-host) + harici HTTPS domain allowlist (--allowed-https-domains) preflight doğrulayıcısı, Oracle Cloud Always Free (ARM64/x86_64) bootstrap kiti (bootstrap_oracle_ubuntu.sh, check_remote_ssh_ready.py, ORACLE_CLOUD_KURULUM_REHBERI.md) ve üretim işletim rehberi (docs/operations/PRODUCTION_RUNBOOK.md) doğrulandı.",
-      "missing": "Hedef harici uzak üretim sunucusu SSH erişimi paylaşıldığında üretim sunucusunda kurulumun çalıştırılması açık.",
-      "next_step": "Oracle Cloud Always Free VM açılıp ~/.ssh/config içine aipof-oracle-01 eklendiğinde check_remote_ssh_ready.py --probe-ssh ve bootstrap_oracle_ubuntu.sh --with-ollama adımlarını çalıştırmak.",
-      "last_reviewed": "2026-12-01",
+      "status": "086+087+088+089 kurulumu, izole yedek/restore/epoch kurtarma, uzak Oracle Cloud (aipof-oracle-01) 380/380 + 001..089 PG 18.7 ve 3 systemd servisi aktif",
+      "ready": "086+087+088+089 canlı kurulumu, taze boot clock epoch/sample aktivasyonu, OWNER_AUTH signer enrollment, PG soğuk restart sürekliliği, izole pg_basebackup/pg_verifybackup + restore sonrası clock epoch invalidation, uzak üretim SSH host takma adı (--remote-ssh-host) + harici HTTPS domain allowlist (--allowed-https-domains) preflight doğrulayıcısı, Oracle Cloud Always Free (aipof-oracle-01, 92.5.83.47, Ubuntu 22.04, x86_64, cgroup2fs, PostgreSQL 18.7, Python 3.14.10) canlı kurulumu (380/380 Linux testi PASS, 001..089 PG 18.7 kurulum/yükseltme/soğuk restart PASS, r65_spawn_linux.so + r55_clock_observer.so, aipof-worker-daemon.service / aipof-office-ui.service / aipof-pg-backup.timer active) ve üretim işletim rehberi (docs/operations/PRODUCTION_RUNBOOK.md) doğrulandı.",
+      "missing": "Onaylı harici HTTPS domain listesi ve isteğe bağlı 24 GB ARM (Ollama 7B) yükseltmesi açık.",
+      "next_step": "SSH tüneliyle (ssh -L 8765:127.0.0.1:8765 aipof-oracle-01) uzak ofisi kullanmak; ihtiyaç halinde onaylı dış HTTPS domainleri ve ticari servis kimlik bilgilerini bağlamak.",
+      "last_reviewed": "2026-12-02",
       "evidence": [
         "product/backend/company_os/bootstrap/readiness.py",
         "docs/operations/PRODUCTION_RUNBOOK.md",

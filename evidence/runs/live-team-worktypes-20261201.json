@@ -1,0 +1,59 @@
+{
+  "verified_at": "2026-12-01",
+  "model": "qwen2.5-coder:7b",
+  "total_elapsed_seconds": 103.84,
+  "status": "PASS",
+  "work_types": [
+    {
+      "work_type": "RESEARCH",
+      "model": "qwen2.5-coder:7b",
+      "elapsed_seconds": 41.24,
+      "parent_task_id": "3c16e10f-dde9-4b2c-87c7-2ffbd5d0db57",
+      "specialist_role": "EXP-02",
+      "specialist_task_id": "5ca5bbf8-243d-4211-9b66-971b0a24d445",
+      "specialist_state": "ACCEPTED",
+      "broker_read_receipt_sha256": "b3c33e9bdfd4f998b727bb017f8cb001f404054cc9a6e628327b4462e5109aae",
+      "qa_task_id": "afbd77da-cd06-460d-9331-b04741cec2ca",
+      "qa_state": "ACCEPTED",
+      "qa_review_production_task_id": "5ca5bbf8-243d-4211-9b66-971b0a24d445",
+      "qa_review_sha256": "bf50a31f088c8610eef10c530f350f68cc62aca297023723124773720eaee470",
+      "ceo_all_accepted": true,
+      "ceo_decision_subject_sha256": "58f80d58e301ba55252080a515b03325f047e7c7182611143a47088c07c53ce5",
+      "subtask_count": 3
+    },
+    {
+      "work_type": "SPREADSHEET",
+      "model": "qwen2.5-coder:7b",
+      "elapsed_seconds": 27.42,
+      "parent_task_id": "55bf6013-8ff1-4261-a1bd-c00d4ca2e05d",
+      "specialist_role": "EXP-01",
+      "specialist_task_id": "737abcb2-d570-4c72-95dd-cf3db974587d",
+      "specialist_state": "ACCEPTED",
+      "broker_read_receipt_sha256": "fde16cdcdd6485f638ca761771460e1e73b762d3c08c638c139a9c705647626e",
+      "qa_task_id": "32fdabd9-5164-4fee-b515-87cf2d9eb368",
+      "qa_state": "ACCEPTED",
+      "qa_review_production_task_id": "737abcb2-d570-4c72-95dd-cf3db974587d",
+      "qa_review_sha256": "0d8ee07a9c08360217bbbbdc431237215d95ebfe5343506fec89778b00559c3d",
+      "ceo_all_accepted": true,
+      "ceo_decision_subject_sha256": "261ef1b07f3c0a20a67504fe27bbc533f7c21a8585a8695e6c073cb834c1185c",
+      "subtask_count": 2
+    },
+    {
+      "work_type": "OBLIGATION",
+      "model": "qwen2.5-coder:7b",
+      "elapsed_seconds": 35.19,
+      "parent_task_id": "0ec281ff-2faf-46e2-b864-9073100e8d58",
+      "specialist_role": "EXP-02",
+      "specialist_task_id": "a72fcd8f-724d-478c-bbb7-68891d1f6f90",
+      "specialist_state": "ACCEPTED",
+      "broker_read_receipt_sha256": "250fcf86608340852f756fc73344fbffbf92fea8a566428d7b6167f83e538282",
+      "qa_task_id": "c78c2447-b648-42b1-8991-3d4b91794b9c",
+      "qa_state": "ACCEPTED",
+      "qa_review_production_task_id": "a72fcd8f-724d-478c-bbb7-68891d1f6f90",
+      "qa_review_sha256": "3d5d13c20bfe5402a02b8e33a99e55ba82a766a4c190617302171e715806f494",
+      "ceo_all_accepted": true,
+      "ceo_decision_subject_sha256": "5d7a80358583abc6d7f3cee6850667eaeb02722b037deae59fd64cd7e86dcb77",
+      "subtask_count": 3
+    }
+  ]
+}

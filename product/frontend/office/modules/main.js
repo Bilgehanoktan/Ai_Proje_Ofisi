@@ -6,6 +6,7 @@ import {
   fetchVerifierCalibration,
   observeOfficeAgents,
   sendCeoImprovementAction,
+  sendDeliveryDecision,
   sendMemoryAction,
   submitOfficeTask,
 } from './api-client.js';
@@ -57,6 +58,29 @@ const panels = createPanelsController(document, {
       if (ok) await refreshLiveOffice();
     } catch {
       // Bağlantı hatası bir sonraki yenilemede gösterilir.
+    }
+  },
+  onDeliveryDecision: async (taskId, decision) => {
+    const tokenEl = document.getElementById('office-task-token');
+    const fb = document.getElementById('office-task-feedback');
+    try {
+      const { ok, data } = await sendDeliveryDecision(
+        taskId,
+        decision,
+        tokenEl ? tokenEl.value.trim() : '',
+      );
+      if (ok) {
+        if (fb) {
+          fb.textContent = decision === 'accept'
+            ? `Teslim Kernel kabulüyle onaylandı (${taskId.slice(0, 8)}).`
+            : `Teslim reddedildi (${taskId.slice(0, 8)}).`;
+        }
+        await refreshLiveOffice();
+      } else if (fb) {
+        fb.textContent = `Karar kaydedilemedi: ${data.error || 'Bilinmeyen hata'}`;
+      }
+    } catch {
+      if (fb) fb.textContent = 'Karar isteği gönderilemedi.';
     }
   },
   onKaizenAction: async (actionPayload) => {
@@ -302,7 +326,11 @@ export async function refreshLiveOffice() {
         : 'Girilirse Kernel PG kaydı da açılır';
     }
 
-    panels.renderDeliveryReviews(Array.isArray(d.office_runs) ? d.office_runs : []);
+    panels.renderDeliveryReviews(
+      Array.isArray(d.office_runs) ? d.office_runs : [],
+      true,
+      Boolean(d.delivery_decision_enabled),
+    );
     if (Array.isArray(d.office_runs)) {
       panels.renderOfficeRuns(d.office_runs, d.counts?.tasks);
       if (lastSubmittedTaskId) {
@@ -333,7 +361,10 @@ export async function refreshLiveOffice() {
     const unknownEffects = Array.isArray(d.external_effects)
       ? d.external_effects.filter((e) => e.status === 'UNKNOWN').length
       : 0;
-    panels.renderApprovalsBadge(pendingPromotions + unknownEffects);
+    const pendingHumanDeliveries = Array.isArray(d.office_runs)
+      ? d.office_runs.filter((r) => r.state === 'WAITING_HUMAN').length
+      : 0;
+    panels.renderApprovalsBadge(pendingPromotions + unknownEffects + pendingHumanDeliveries);
     if (d.ceo_improvement) {
       latestKaizenSnapshot = d.ceo_improvement;
       panels.renderCeoImprovement(d.ceo_improvement, taskCommandEnabled);

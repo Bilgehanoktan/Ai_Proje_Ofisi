@@ -78,6 +78,27 @@ export async function sendMemoryAction(recordId, action, actorId = 'OWNER_HUMAN'
   return response.ok;
 }
 
+export async function sendDeliveryDecision(taskId, decision, bearerToken = '', reason = '') {
+  const headers = { 'Content-Type': 'application/json' };
+  if (bearerToken) {
+    headers.Authorization = `Bearer ${bearerToken}`;
+  }
+  const response = await fetch('/api/delivery-decisions', {
+    method: 'POST',
+    credentials: 'omit',
+    cache: 'no-store',
+    headers,
+    body: JSON.stringify({ task_id: taskId, decision, reason }),
+  });
+  let data = {};
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
+  return { ok: response.ok, status: response.status, data };
+}
+
 export async function fetchDetailRecord(payload, bearerToken = '') {
   const headers = { 'Content-Type': 'application/json' };
   if (bearerToken) {

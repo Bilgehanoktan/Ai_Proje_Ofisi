@@ -387,6 +387,7 @@ class LiveOfficeTaskRunner:
         project_id: str | None = None,
         canonical_software_runner: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         canonical_software_ready: Callable[[dict[str, str]], bool] | None = None,
+        canonical_software_acceptor: Callable[[dict[str, Any], str | None], dict[str, Any]] | None = None,
         verifier: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] = verify_office_task_output,
         poll_interval_seconds: float = 0.5,
         max_consecutive_errors: int = 5,
@@ -416,6 +417,7 @@ class LiveOfficeTaskRunner:
         self._verifier = verifier
         self._canonical_software_runner = canonical_software_runner
         self._canonical_software_ready = canonical_software_ready
+        self._canonical_software_acceptor = canonical_software_acceptor
         self._lock = threading.Lock()
         self._queue: deque[str] = deque()
         self._tasks: dict[str, OfficeTaskRecord] = {}
@@ -807,10 +809,19 @@ class LiveOfficeTaskRunner:
                 if type(broker_read_receipt.get(key)) in (int, float)
                 or (key == "format" and broker_read_receipt.get(key) in ("csv", "xlsx"))
             }
-            prompt += (
-                "\n\nKaynak okuma özeti: " + json.dumps(source_facts, ensure_ascii=False)
-                + "\nMakbuz kaynak erişimini gösterir. Kaynak içeriği paylaşılmadıysa içerikten bulgu çıkardığını iddia etme."
-            )
+            content_raw = broker_read_receipt.get("content")
+            content_excerpt = content_raw.strip()[:2000] if isinstance(content_raw, str) and content_raw.strip() else ""
+            if content_excerpt:
+                prompt += (
+                    "\n\nKaynak okuma özeti: " + json.dumps(source_facts, ensure_ascii=False)
+                    + "\nOkunan kaynak içeriği (sınırlı alıntı):\n" + content_excerpt
+                    + "\nYalnızca yukarıdaki doğrulanmış kaynak içeriğine dayanarak somut bulguları yaz."
+                )
+            else:
+                prompt += (
+                    "\n\nKaynak okuma özeti: " + json.dumps(source_facts, ensure_ascii=False)
+                    + "\nMakbuz kaynak erişimini gösterir. Kaynak içeriği paylaşılmadıysa içerikten bulgu çıkardığını iddia etme."
+                )
         chosen_model = str(task.get("model") or DEFAULT_OLLAMA_MODEL)
         model_prof = LOCAL_OLLAMA_MODEL_PROFILES.get(chosen_model)
         if model_prof is not None:
@@ -887,21 +898,161 @@ class LiveOfficeTaskRunner:
         ):
             raise OfficeTaskValidationError("CANONICAL_SOFTWARE_SEAL_SCOPE_MISMATCH")
         summary = f"Bağımsız doğrulama mühürlendi. İnsan kararı bekleniyor. Kanıt: {subject['evidence_id']}"
+        sealed_delivery = {
+            key: subject[key] for key in (
+                "task_id", "attempt_id", "expected_task_revision", "verification_run_id",
+                "evidence_id", "build_digest", "head_digest", "seal_digest",
+            )
+        }
+        if type(subject.get("fence")) is int and subject["fence"] >= 0:
+            sealed_delivery["fence"] = subject["fence"]
         result = {
             "response": summary,
             "response_sha256": hashlib.sha256(summary.encode("utf-8")).hexdigest(),
-            "sealed_delivery": {
-                key: subject[key] for key in (
-                    "task_id", "attempt_id", "expected_task_revision", "verification_run_id",
-                    "evidence_id", "build_digest", "head_digest", "seal_digest",
-                )
-            },
+            "sealed_delivery": sealed_delivery,
         }
         with self._lock:
             record = self._tasks[task["task_id"]]
             record.attempt_id = subject["attempt_id"]
             record.exec_result = result
         return result
+
+    def decide_sealed_software(
+        self,
+        *,
+        task_id: str,
+        decision: str,
+        bearer_token: str | None = None,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        """Record an authorized human accept/reject decision for a WAITING_HUMAN sealed SOFTWARE task."""
+        clean_task_id = str(task_id or "").strip()
+        clean_decision = str(decision or "").strip().lower()
+        if not clean_task_id:
+            raise OfficeTaskValidationError("TASK_ID_REQUIRED")
+        if clean_decision not in {"accept", "reject"}:
+            raise OfficeTaskValidationError("UNSUPPORTED_HUMAN_DECISION")
+        with self._lock:
+            rec = self._tasks.get(clean_task_id)
+            if rec is None:
+                raise OfficeTaskValidationError("TASK_NOT_FOUND")
+            if rec.state != "WAITING_HUMAN":
+                raise OfficeTaskValidationError("TASK_NOT_WAITING_HUMAN")
+            sealed = (rec.exec_result or {}).get("sealed_delivery")
+            if not isinstance(sealed, dict) or not sealed.get("evidence_id") or not sealed.get("seal_digest"):
+                raise OfficeTaskValidationError("SEALED_DELIVERY_MISSING")
+            sealed_copy = dict(sealed)
+            tenant_id = self._registry_tenant_id or rec.tenant_id
+            project_id = self._project_id
+        if clean_decision == "accept":
+            if self._canonical_software_acceptor is None:
+                raise PermissionError("KERNEL_HUMAN_ACCEPTOR_NOT_CONFIGURED")
+            subject = {
+                "tenant_id": tenant_id,
+                "project_id": project_id,
+                **sealed_copy,
+            }
+            kernel_decision = self._canonical_software_acceptor(subject, bearer_token)
+            if not isinstance(kernel_decision, dict):
+                raise OfficeTaskValidationError("KERNEL_ACCEPTANCE_RECEIPT_MISMATCH")
+            acceptance_id = str(kernel_decision.get("acceptance_id") or "").strip()
+            if (
+                kernel_decision.get("state") != "ACCEPTED"
+                or not acceptance_id
+                or str(kernel_decision.get("task_id") or "") != clean_task_id
+                or str(kernel_decision.get("attempt_id") or "") != str(sealed_copy["attempt_id"])
+                or str(kernel_decision.get("evidence_id") or "") != str(sealed_copy["evidence_id"])
+                or str(kernel_decision.get("seal_digest") or "") != str(sealed_copy["seal_digest"])
+            ):
+                raise OfficeTaskValidationError("KERNEL_ACCEPTANCE_RECEIPT_MISMATCH")
+            task_revision = kernel_decision.get("task_revision")
+            delivery_evidence = {
+                "task_id": clean_task_id,
+                "attempt_id": sealed_copy["attempt_id"],
+                "acceptance_id": acceptance_id,
+                "verification_run_id": sealed_copy["verification_run_id"],
+                "evidence_id": sealed_copy["evidence_id"],
+                "build_digest": sealed_copy["build_digest"],
+                "head_digest": sealed_copy["head_digest"],
+                "seal_digest": sealed_copy["seal_digest"],
+                "task_revision": task_revision if isinstance(task_revision, int) else sealed_copy["expected_task_revision"],
+            }
+            verdict = {
+                "accepted": True,
+                "reason": "KERNEL_HUMAN_ACCEPTANCE_RECORDED",
+                "verified_by": "HUMAN_KERNEL",
+                "evidence_scope": "KERNEL_HUMAN_ACCEPTANCE",
+                "acceptance_id": acceptance_id,
+            }
+            with self._lock:
+                rec = self._tasks[clean_task_id]
+                if rec.state != "WAITING_HUMAN":
+                    raise RuntimeError("TASK_ALREADY_DECIDED")
+                rec.exec_result = {**(rec.exec_result or {}), "delivery_evidence": delivery_evidence}
+                rec.verification = verdict
+                rec.state = "ACCEPTED"
+                rec.updated_at = _now_iso()
+                snapshot = rec
+            self._record_event(
+                "HumanDeliveryAccepted",
+                {
+                    "task_id": clean_task_id,
+                    "acceptance_id": acceptance_id,
+                    "evidence_id": sealed_copy["evidence_id"],
+                },
+            )
+            if self._persist_result is not None:
+                try:
+                    self._persist_result(snapshot)
+                except Exception:
+                    pass
+            if self._on_task_accepted is not None:
+                try:
+                    self._on_task_accepted(snapshot)
+                except Exception:
+                    pass
+            if snapshot.parent_task_id:
+                self._maybe_synthesize_ceo_report(snapshot.parent_task_id)
+            self._flush_deliverables()
+            if self._on_task_settled is not None:
+                try:
+                    self._on_task_settled(snapshot)
+                except Exception:
+                    pass
+            return snapshot.to_dict()
+
+        reject_reason = str(reason or "").strip() or "HUMAN_REJECTED_SEALED_DELIVERY"
+        verdict = {
+            "accepted": False,
+            "reason": reject_reason,
+            "verified_by": "HUMAN",
+        }
+        with self._lock:
+            rec = self._tasks[clean_task_id]
+            if rec.state != "WAITING_HUMAN":
+                raise RuntimeError("TASK_ALREADY_DECIDED")
+            rec.verification = verdict
+            rec.state = "REJECTED"
+            rec.updated_at = _now_iso()
+            snapshot = rec
+        self._record_event(
+            "HumanDeliveryRejected",
+            {"task_id": clean_task_id, "reason": reject_reason},
+        )
+        if self._persist_result is not None:
+            try:
+                self._persist_result(snapshot)
+            except Exception:
+                pass
+        if snapshot.parent_task_id:
+            self._maybe_synthesize_ceo_report(snapshot.parent_task_id)
+        self._flush_deliverables()
+        if self._on_task_settled is not None:
+            try:
+                self._on_task_settled(snapshot)
+            except Exception:
+                pass
+        return snapshot.to_dict()
 
     def _verify_task(self, task: dict[str, Any], exec_result: dict[str, Any]) -> dict[str, Any]:
         if exec_result.get("sealed_delivery"):

@@ -7,7 +7,7 @@ export const AGENT_STATE_LABELS = {
   STALE: 'Güncel değil (STALE)',
 };
 
-export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onKaizenAction }) {
+export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onKaizenAction, onDeliveryDecision }) {
   const tabs = [...doc.querySelectorAll('[role="tab"]:not([data-ad-tab])')];
   const adTabs = [...doc.querySelectorAll('[data-ad-tab]')];
 
@@ -218,7 +218,7 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
     }
   }
 
-  function renderDeliveryReviews(runs, connected = true) {
+  function renderDeliveryReviews(runs, connected = true, decisionEnabled = false) {
     const container = doc.getElementById('delivery-reviews');
     if (!container) return;
     const reviews = runs.flatMap((run) => {
@@ -238,7 +238,7 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
         complete: report.all_accepted === true,
       }];
     });
-    const signature = JSON.stringify([connected, reviews]);
+    const signature = JSON.stringify([connected, decisionEnabled, reviews]);
     if (container.dataset.signature === signature) return;
     container.dataset.signature = signature;
     container.replaceChildren();
@@ -269,6 +269,30 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
         `SHA-256 ${review.subject}`,
       ]).join(' · ');
       item.append(button, state);
+      if (review.sealed) {
+        const actions = doc.createElement('div');
+        actions.className = 'delivery-decision-actions';
+        const acceptBtn = doc.createElement('button');
+        acceptBtn.type = 'button';
+        acceptBtn.className = 'mini-btn';
+        acceptBtn.dataset.deliveryDecision = 'accept';
+        acceptBtn.dataset.taskId = review.taskId;
+        acceptBtn.textContent = 'Kabul Et (Kernel)';
+        acceptBtn.disabled = !decisionEnabled;
+        if (!decisionEnabled) {
+          acceptBtn.title = 'Yetkili Kernel kabul bağlantısı yapılandırılmadı';
+        }
+        acceptBtn.addEventListener('click', () => onDeliveryDecision?.(review.taskId, 'accept'));
+        const rejectBtn = doc.createElement('button');
+        rejectBtn.type = 'button';
+        rejectBtn.className = 'mini-btn';
+        rejectBtn.dataset.deliveryDecision = 'reject';
+        rejectBtn.dataset.taskId = review.taskId;
+        rejectBtn.textContent = 'Reddet';
+        rejectBtn.addEventListener('click', () => onDeliveryDecision?.(review.taskId, 'reject'));
+        actions.append(acceptBtn, rejectBtn);
+        item.append(actions);
+      }
       list.append(item);
     }
     container.append(list);

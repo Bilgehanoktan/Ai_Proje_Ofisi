@@ -1064,6 +1064,145 @@ class OfficeTasksWsgiTests(unittest.TestCase):
                 broker_patch_multi([("a.py", "x = 99\n"), ("../outside.py", "bad\n")])
             self.assertEqual((root / "a.py").read_text(encoding="utf-8"), "x = 10\n")
 
+    def test_human_delivery_decision_api_requires_kernel_acceptor_and_verifies_receipt(self) -> None:
+        import io
+        from uuid import uuid4
+        from company_os.api.http.app import make_wsgi_app
+
+        seal_digest = "a" * 64
+        build_digest = "b" * 64
+        head_digest = "c" * 64
+        captured: list[tuple[dict, str | None]] = []
+
+        def fake_sealed_runner(task: dict) -> dict:
+            return {
+                "outcome": "KERNEL_VERIFICATION_SEALED",
+                "human_acceptance": "PENDING",
+                "verification": {
+                    "verification_id": "ver-1",
+                    "evidence_id": "ev-1",
+                    "seal_digest": seal_digest,
+                    "acceptance": None,
+                },
+                "acceptance_subject": {
+                    "tenant_id": "t1",
+                    "project_id": "p1",
+                    "task_id": task["task_id"],
+                    "attempt_id": "att-1",
+                    "fence": 3,
+                    "expected_task_revision": 2,
+                    "verification_run_id": "ver-1",
+                    "evidence_id": "ev-1",
+                    "build_digest": build_digest,
+                    "head_digest": head_digest,
+                    "seal_digest": seal_digest,
+                },
+            }
+
+        def fake_persist(payload: dict, _bearer: str | None) -> dict:
+            return {"task_id": str(uuid4()), "objective_id": "obj-1", "plan_id": "plan-1"}
+
+        # 1. Fail-closed when canonical_software_acceptor is not configured
+        runner_no_acceptor = LiveOfficeTaskRunner(
+            tenant_id="t1",
+            project_id="p1",
+            persist_submission=fake_persist,
+            canonical_software_runner=fake_sealed_runner,
+            poll_interval_seconds=0.02,
+        )
+        t_no_acc = runner_no_acceptor.submit_task(
+            {"title": "Sealed no acceptor", "goal": "Verify fail-closed", "work_type": "SOFTWARE", "role_id": "EXP-01"}
+        )
+        runner_no_acceptor.run_once()
+        self.assertEqual(runner_no_acceptor.list_runs()[0]["state"], "WAITING_HUMAN")
+        with self.assertRaises(PermissionError):
+            runner_no_acceptor.decide_sealed_software(task_id=t_no_acc["task_id"], decision="accept")
+
+        # 2. Authorized acceptor via HTTP POST /api/delivery-decisions
+        bad_mode = {"mismatch": True}
+
+        def fake_acceptor(subject: dict, bearer: str | None) -> dict:
+            captured.append((dict(subject), bearer))
+            return {
+                "state": "ACCEPTED",
+                "acceptance_id": "acc-99",
+                "task_id": subject["task_id"],
+                "attempt_id": subject["attempt_id"],
+                "evidence_id": "wrong-ev" if bad_mode["mismatch"] else subject["evidence_id"],
+                "seal_digest": subject["seal_digest"],
+                "task_revision": 3,
+            }
+
+        runner = LiveOfficeTaskRunner(
+            tenant_id="t1",
+            project_id="p1",
+            persist_submission=fake_persist,
+            canonical_software_runner=fake_sealed_runner,
+            canonical_software_acceptor=fake_acceptor,
+            poll_interval_seconds=0.02,
+        )
+        t1 = runner.submit_task(
+            {"title": "Sealed accept", "goal": "Verify Kernel accept", "work_type": "SOFTWARE", "role_id": "EXP-01"}
+        )
+        runner.run_once()
+        self.assertEqual(runner.list_runs()[0]["state"], "WAITING_HUMAN")
+
+        app = make_wsgi_app(
+            delivery_decision_handler=lambda payload, bearer: runner.decide_sealed_software(
+                task_id=str(payload.get("task_id") or ""),
+                decision=str(payload.get("decision") or ""),
+                bearer_token=bearer,
+                reason=str(payload.get("reason") or ""),
+            ),
+        )
+
+        def post_decision(body_dict: dict, bearer: str | None = None) -> tuple[str, dict]:
+            raw = json.dumps(body_dict).encode("utf-8")
+            env = {
+                "REQUEST_METHOD": "POST",
+                "PATH_INFO": "/api/delivery-decisions",
+                "HTTP_HOST": "127.0.0.1:8765",
+                "HTTP_ORIGIN": "http://127.0.0.1:8765",
+                "CONTENT_TYPE": "application/json",
+                "CONTENT_LENGTH": str(len(raw)),
+                "wsgi.input": io.BytesIO(raw),
+            }
+            if bearer:
+                env["HTTP_AUTHORIZATION"] = f"Bearer {bearer}"
+            status_box: list[str] = []
+            chunks = app(env, lambda st, _hdrs: status_box.append(st))
+            return status_box[0], json.loads(b"".join(chunks).decode("utf-8"))
+
+        # Mismatched receipt must be rejected (400) and task remains WAITING_HUMAN
+        st_bad, body_bad = post_decision({"task_id": t1["task_id"], "decision": "accept"}, bearer="tok-owner")
+        self.assertTrue(st_bad.startswith("400"))
+        self.assertEqual(body_bad["error"], "KERNEL_ACCEPTANCE_RECEIPT_MISMATCH")
+        self.assertEqual(runner.list_runs()[0]["state"], "WAITING_HUMAN")
+
+        # Matching receipt transitions to ACCEPTED with delivery_evidence
+        bad_mode["mismatch"] = False
+        st_ok, body_ok = post_decision({"task_id": t1["task_id"], "decision": "accept"}, bearer="tok-owner")
+        self.assertTrue(st_ok.startswith("200"))
+        self.assertEqual(body_ok["task"]["state"], "ACCEPTED")
+        self.assertEqual(body_ok["task"]["exec_result"]["delivery_evidence"]["acceptance_id"], "acc-99")
+        self.assertEqual(captured[-1][1], "tok-owner")
+        self.assertEqual(captured[-1][0]["fence"], 3)
+
+        # Second decision on already accepted task fails with 400
+        st_dup, body_dup = post_decision({"task_id": t1["task_id"], "decision": "reject"})
+        self.assertTrue(st_dup.startswith("400"))
+        self.assertEqual(body_dup["error"], "TASK_NOT_WAITING_HUMAN")
+
+        # Human reject path
+        t2 = runner.submit_task(
+            {"title": "Sealed reject", "goal": "Verify human reject", "work_type": "SOFTWARE", "role_id": "EXP-01"}
+        )
+        runner.run_once()
+        st_rej, body_rej = post_decision({"task_id": t2["task_id"], "decision": "reject", "reason": "Eksik test"})
+        self.assertTrue(st_rej.startswith("200"))
+        self.assertEqual(body_rej["task"]["state"], "REJECTED")
+        self.assertEqual(body_rej["task"]["verification"]["reason"], "Eksik test")
+
 
 if __name__ == "__main__":
     unittest.main()

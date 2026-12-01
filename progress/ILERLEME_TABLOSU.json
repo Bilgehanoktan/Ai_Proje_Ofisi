@@ -14,8 +14,8 @@
       "status": "DEC-28C Kat 01 2.5D katmanlı hibrit ofis, DEC-017 7 sekmeli Agent Detail ekranı, 087 Beceri Kataloğu, canlı ajan RUNNING lease eşitlemesi ve kalıcı CEO ekip rapor arşivi (.runtime/office_deliverables/) bağlandı.",
       "ready": "Panel persistence, 6 /api/details restart readback, /live-events canlı SSE ekranı, 'Yeni görev ver' formu (POST /api/office-tasks, MGR-01 CEO otomatik delegasyon + pilot roller CODE-REVIEWER-01/SEC-QA-AUDITOR-01/TECH-WRITER-01 + .run-tree delegasyon ağacı + .run-ceo-report görünümü + GET /api/ceo-reports .md rapor indirme), OfficeDeliverablesStore (.runtime/office_deliverables/runs_journal.jsonl + reports/*.md kalıcı disk arşivi), CEO Sürekli Şirket Geliştirme / Kaizen paneli (#ceo-improvement-panel, GET/POST /api/ceo-improvement), DEC-28C Kat 01 2.5D hibrit & Phaser sahnesi (F1-COR koridor, kapı portalları, istasyon aksesuarları, durum filtresi, Seçiliye Odaklan, Hareket Azalt), DEC-017 7 sekmeli Agent Detail görünümü (#agent-detail-view), 087 AI Çalışanlar & Beceri Kataloğu (#skill-library, GET /api/office-architecture), sol menü kanonik KPI özeti (#nav-kpi-box), Onaylar sekmesinde rozet + görsel bütçe çubuğu (.budget-meter), 7 gerçek AgentInstance (088 FORCE RLS + canlı RUNNING lease_remaining_ms senkronu) seçimi ve Edge canlı tarayıcı doğrulaması tamamlandı.",
       "missing": "CEO alt görevlerini tek sürümlü Kernel planından gösteren iş grafiği ve harici üretim ortamında oturum doğrulaması açık.",
-      "next_step": "Supervisor bağlantılı ofis başlatıcısı SOFTWARE doğrulamasını mühürden sonra insan kararına bırakır. Sırada Onaylar listesinden yetkili Kernel karar işlemi ve canlı koşuda QA devamının doğrulanması var.",
-      "last_reviewed": "2026-11-29",
+      "next_step": "Canlı PG 18.6 089 yükseltmesi (soğuk restart kalıcılığı) ve Edge tarayıcıda WAITING_HUMAN -> Kabul Et (Kernel) -> QA-01 devamı -> CEO raporu (verify_human_delivery_browser.py PASS) doğrulandı. Sırada RESEARCH/SPREADSHEET/OBLIGATION canlı ekip koşuları ve uzak üretim sunucusu kurulumu var.",
+      "last_reviewed": "2026-12-01",
       "evidence": [
         "product/backend/company_os/runtime/deliverables_store.py",
         "product/backend/company_os/projections/office_layout.py",
@@ -310,8 +310,8 @@
       "status": "RESEARCH (Kernel DB makbuz geri okumalı) / SPREADSHEET (.xlsx) / OBLIGATION otonom kuyruk, bağımsız doğrulayıcı ve 087 PG kalıcılığı PASS",
       "ready": "MultiWorkTypeQueueRunner + AutonomousWorkerDaemon ile RESEARCH (Broker workspace.read + en az yetkili aipof_research_readback servisiyle r60_tool_consumptions / r60_engine_streams / r58_attestations / company.tasks görev ve proje kapsamlı native Kernel DB makbuz geri okuması: current_read & confirm_receipt), SPREADSHEET (gerçek OpenXML .xlsx paylaşımlı dizge/hücre ayrıştırıcısı ve .csv) ve OBLIGATION (yerel belge/HTML + harici HTTPS allowlist reddi) iş türleri canlı yerel Ollama (qwen2.5-coder:3b), bağımsız doğrulayıcı ve izole restore PG 18.6 087 company.work_template_validations kalıcılık readback'i ile doğrulandı.",
       "missing": "Hedef üretim ortamı için onaylı harici HTTPS allowlist domain listesi ve üretim sunucusunda gerçek RESEARCH worker tam native claim+read koşusu açık.",
-      "next_step": "RESEARCH, SPREADSHEET ve OBLIGATION sentetik ekip testlerinde kaynak makbuzu CEO teslim konusuna bağlandı. Canlı ekip koşularını ve onaylı dış kaynaklarla üretim doğrulamasını tamamla.",
-      "last_reviewed": "2026-11-26",
+      "next_step": "RESEARCH, SPREADSHEET ve OBLIGATION için canlı yerel Ollama (qwen2.5-coder:7b) CEO ekip koşuları (EXP-01/EXP-02 + bağımlı QA-01 + CEO raporu, verify_live_team_worktypes.py 3/3 PASS) tamamlandı. Sırada onaylı dış kaynaklarla uzak üretim sunucusu doğrulaması var.",
+      "last_reviewed": "2026-12-01",
       "evidence": [
         "verifier/src/independent_verifier/calibration.py",
         "verifier/src/independent_verifier/research_readback.py",

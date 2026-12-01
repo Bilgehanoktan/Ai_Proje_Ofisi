@@ -266,6 +266,7 @@ def make_wsgi_app(
     ceo_improvement_handler=None,
     ceo_reports_provider=None,
     ceo_report_reader=None,
+    delivery_decision_handler=None,
 ):
     """Returns a WSGI application serving read-only views, SSE stream, MOD-012..014 APIs,
     and optional loopback-checked office task, memory promotion, and external effect handlers."""
@@ -397,6 +398,34 @@ def make_wsgi_app(
             return _json_response(
                 start_response, {"status": "QUEUED", "task": created}, status="201 Created"
             )
+
+        if method == "POST" and path == "/api/delivery-decisions" and delivery_decision_handler is not None:
+            payload, err_resp = _read_loopback_json_post(environ, start_response)
+            if err_resp is not None:
+                return err_resp
+            auth_header = (environ.get("HTTP_AUTHORIZATION") or "").strip()
+            bearer = auth_header[7:].strip() if auth_header.startswith("Bearer ") else None
+            try:
+                decided = delivery_decision_handler(payload, bearer)
+            except (PermissionError, Blocked) as exc:
+                return _json_response(
+                    start_response, {"error": str(exc)}, status="403 Forbidden"
+                )
+            except RuntimeError as exc:
+                return _json_response(
+                    start_response, {"error": str(exc)}, status="409 Conflict"
+                )
+            except (OfficeTaskValidationError, ValueError, KeyError) as exc:
+                return _json_response(
+                    start_response, {"error": str(exc)}, status="400 Bad Request"
+                )
+            except Exception as exc:  # noqa: BLE001
+                return _json_response(
+                    start_response,
+                    {"error": f"DELIVERY_DECISION_FAILED:{type(exc).__name__}"},
+                    status="503 Service Unavailable",
+                )
+            return _json_response(start_response, {"status": "OK", "task": decided})
 
         if method == "POST" and path == "/api/memory-promotions" and memory_action_handler is not None:
             payload, err_resp = _read_loopback_json_post(environ, start_response)

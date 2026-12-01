@@ -1225,7 +1225,7 @@ def dispatch_external_effect_action(
     raise ValueError("UNSUPPORTED_EXTERNAL_EFFECT_ACTION")
 
 
-def main(*, canonical_software_runner=None, supervisor_admissions=None) -> int:
+def main(*, canonical_software_runner=None, supervisor_admissions=None, canonical_software_acceptor=None) -> int:
     if supervisor_admissions is not None:
         if canonical_software_runner is not None:
             raise ValueError("OFFICE_SOFTWARE_EXECUTION_BINDING_CONFLICT")
@@ -1518,6 +1518,7 @@ def main(*, canonical_software_runner=None, supervisor_admissions=None) -> int:
     runner = LiveOfficeTaskRunner(
         canonical_software_runner=canonical_software_runner,
         canonical_software_ready=supervisor_admissions.ready if supervisor_admissions is not None else None,
+        canonical_software_acceptor=canonical_software_acceptor,
         tenant_id="t1",
         ollama_client=ollama_client,
         deliverables_store=deliverables_store,
@@ -1591,6 +1592,7 @@ def main(*, canonical_software_runner=None, supervisor_admissions=None) -> int:
         )
         snap["command_enabled"] = True
         snap["lifecycle_enabled"] = True
+        snap["delivery_decision_enabled"] = bool(canonical_software_acceptor is not None)
         snap["require_session_token"] = bool(args.require_session_token)
         snap["kernel_auto_session"] = not bool(args.skip_wsl or args.require_session_token)
         snap["ollama"] = ollama_client.check_health(timeout=1.5)
@@ -1682,6 +1684,12 @@ def main(*, canonical_software_runner=None, supervisor_admissions=None) -> int:
         ),
         ceo_reports_provider=lambda: deliverables_store.list_reports(limit=30),
         ceo_report_reader=deliverables_store.read_report,
+        delivery_decision_handler=lambda payload, bearer: runner.decide_sealed_software(
+            task_id=str(payload.get("task_id") or ""),
+            decision=str(payload.get("decision") or ""),
+            bearer_token=bearer,
+            reason=str(payload.get("reason") or ""),
+        ),
     )
     url_office = f"http://{args.host}:{args.port}/"
     url_events = f"http://{args.host}:{args.port}/live-events"

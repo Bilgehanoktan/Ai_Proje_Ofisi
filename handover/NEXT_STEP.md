@@ -34,4 +34,11 @@ GUNCEL/DOGRULA.py içindeki eski hedef-mimari-v1 5-doküman hash uyuşmazlığı
 
 Mühürlü SOFTWARE sonucu ofiste WAITING_HUMAN olarak görünür. Kanıt kimliği, revizyon ve mühür özeti Onaylar listesine aktarılır. Geçerli mühür ve uyuşmayan kanıt için ofis/worker dahil 62 hedefli test geçti. Canlı supervisor çalıştırması, tarayıcı kabulü ve insan kararı işlemi açık.
 
-Supervisor admissions ile başlatılan ofis, SOFTWARE akışını mühürden sonra insan kararına bırakacak şekilde bağlandı. Supervisor adaptörü ve verifier yolu testte birlikte çalıştı. 69 hedefli test geçti. Yetkili Kernel karar komutunun ekrana bağlanması ve canlı supervisor koşusu açık.
+Supervisor admissions ile başlatılan ofis, SOFTWARE akışını mühürden sonra insan kararına bırakacak şekilde bağlandı. Supervisor adaptörü ve verifier yolu testte birlikte çalıştı. 69 hedefli test geçti.
+
+**2026-12-01 — Onaylar ekranı yetkili Kernel insan karar bağlantısı, canlı 089 yükseltmesi ve tarayıcı kabulü:**
+- `LiveOfficeTaskRunner.decide_sealed_software`, `POST /api/delivery-decisions` ve ofis Onaylar panelindeki `Kabul Et (Kernel)` / `Reddet` kontrolleri eklendi (fail-closed 403/400 doğrulamalı).
+- Canlı yerel WSL PostgreSQL 18.6 (`ai_proje_ofisi`, port `55490`) üzerinde `089_OFFICE_CONSTRUCTOR_POLICY_READ.sql` yükseltmesi `COMMIT` ile uygulandı ve soğuk restart sonrası kalıcılık (`office_constructor_registry_read=1`, `company.tasks=186`, `disabled_triggers=0`) doğrulandı.
+- Gerçek Edge tarayıcıda [check_office_task_browser.py](../scripts/verification/check_office_task_browser.py) (`PASS`) ve [verify_human_delivery_browser.py](../scripts/verification/verify_human_delivery_browser.py) (`PASS`: `WAITING_HUMAN → Onaylar Kabul Et (Kernel) → ACCEPTED → QA-01 devamı → CEO raporu`) doğrulandı.
+- **Canlı Ekip Koşuları (RESEARCH, SPREADSHEET, OBLIGATION):** [verify_live_team_worktypes.py](../scripts/verification/verify_live_team_worktypes.py) canlı yerel Ollama (`qwen2.5-coder:7b`) + gerçek Broker/OpenXML `.xlsx`/yerel mevzuat okuyucularıyla 3/3 `PASS` verdi (`evidence/runs/live-team-worktypes-20261201.json`): `RESEARCH` (`EXP-02` + `QA-01` + CEO raporu, 41.24s), `SPREADSHEET` (`EXP-01` + `QA-01` + CEO raporu, 27.42s), `OBLIGATION` (`EXP-02` + `QA-01` + CEO raporu, 35.19s). Bu koşuda yakalanan `broker_read_receipt["content"]` sınırlı alıntı enjeksiyonu `live_task_runner.py` içinde düzeltildi.
+- Sırada uzak üretim sunucusu kurulumu (onaylı SSH + harici HTTPS allowlist paylaşıldığında) var.

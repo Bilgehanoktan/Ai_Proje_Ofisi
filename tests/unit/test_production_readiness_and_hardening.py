@@ -120,6 +120,33 @@ class ProductionReadinessAndHardeningTests(unittest.TestCase):
         self.assertEqual(cal_payload["calibration"]["min_software_oracle_pass_ratio"], 1.0)
         self.assertEqual(cal_payload["calibration"]["min_research_receipt_count"], 1)
 
+    def test_oracle_ssh_config_check_and_bootstrap_script_exists(self) -> None:
+        from pathlib import Path
+        from scripts.operations.check_remote_ssh_ready import check_ssh_config_has_host
+
+        sample_cfg = (
+            "# comment Host aipof-oracle-01\n"
+            "Host *\n"
+            "  ServerAliveInterval 60\n"
+            "Host aipof-staging-wsl\n"
+            "  HostName 127.0.0.1\n"
+        )
+        self.assertFalse(check_ssh_config_has_host(sample_cfg, "aipof-oracle-01"))
+        self.assertTrue(check_ssh_config_has_host(sample_cfg, "aipof-staging-wsl"))
+        self.assertTrue(
+            check_ssh_config_has_host("Host other aipof-oracle-01\n  User ubuntu\n", "aipof-oracle-01")
+        )
+        self.assertFalse(check_ssh_config_has_host("Host aipof-oracle-01\n", "*"))
+
+        bootstrap = Path(__file__).resolve().parents[2] / "scripts/operations/bootstrap_oracle_ubuntu.sh"
+        self.assertTrue(bootstrap.is_file())
+        raw = bootstrap.read_bytes()
+        self.assertNotIn(b"\r\n", raw)
+        text = raw.decode("utf-8")
+        self.assertIn("x86_64", text)
+        self.assertIn("aarch64", text)
+        self.assertIn("cgroup2fs", text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -109,7 +109,7 @@ class LinuxProcReader:
             import fcntl
 
             try:
-                seals = fcntl.fcntl(executable, fcntl.F_GET_SEALS)
+                seals = fcntl.fcntl(executable, getattr(fcntl, "F_GET_SEALS", 1034))
             except OSError:
                 seals = None
             if require_sealed is not False and (seals is None or seals & 15 != 15):

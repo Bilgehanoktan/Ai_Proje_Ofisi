@@ -125,7 +125,11 @@ def main() -> None:
         raise RuntimeError("A non-root Linux account is required")
 
     pg = Path("/var/lib/ai-proje-ofisi-dbtest/binary/usr")
-    env = {"PATH": "/usr/bin:/bin", "LD_LIBRARY_PATH": str(pg / "lib/x86_64-linux-gnu")}
+    if not (pg / "lib/postgresql/18/bin/initdb").is_file() and Path("/usr/lib/postgresql/18/bin/initdb").is_file():
+        pg = Path("/usr")
+    env = {"PATH": "/usr/bin:/bin"}
+    if pg != Path("/usr") and (pg / "lib/x86_64-linux-gnu").is_dir():
+        env["LD_LIBRARY_PATH"] = str(pg / "lib/x86_64-linux-gnu")
 
     def run(tool: str, *args: object, query: str | None = None) -> str:
         res = subprocess.run(

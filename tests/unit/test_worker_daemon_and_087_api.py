@@ -266,8 +266,14 @@ class Extensions087StoreAndApiTests(unittest.TestCase):
         self.assertEqual(preflight["ssh_host_alias"], "aipof-prod-01")
         self.assertEqual(preflight["allowed_https_domains"], ["docs.example.org", "mevzuat.gov.tr"])
         self.assertEqual(len(preflight["steps"]), 4)
+        self.assertIn("001..089", preflight["steps"][0]["title"])
+        self.assertIn("--check-only", preflight["steps"][2]["remote_command"])
         with self.assertRaises(ValueError):
             build_remote_production_preflight("-bad-host", domains)
+        with self.assertRaises(ValueError):
+            build_remote_production_preflight("bad/host", domains)
+        with self.assertRaises(ValueError):
+            build_remote_production_preflight("aipof-prod-01", frozenset({"not a domain.example"}))
 
 
 class MultiWorkTypeQueueRunnerTests(unittest.TestCase):

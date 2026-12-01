@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "product/backend"))
 sys.path.insert(0, str(ROOT / "verifier/src"))
 from company_os.catalog.extensions_store import Extensions087Store  # noqa: E402
 from company_os.catalog.memory_promotion import CatalogEntry, CatalogKind  # noqa: E402
+from company_os.kernel.constructors import read_office_task_binding  # noqa: E402
 from independent_verifier.research_readback import confirm_receipt, current_read  # noqa: E402
 
 CHECK_087_SQL = """
@@ -357,6 +358,42 @@ def main() -> None:
             if cat_store.list_catalog_entries("99999999-9999-4999-8999-999999999999") != []:
                 raise RuntimeError("Foreign tenant unexpectedly saw catalog entries")
 
+        # Run 089 against the same persistent 088 test cluster.
+        office_probe = ROOT / "scripts/verification/office_plan_native_probe.sql"
+        readback = """
+            SELECT json_build_array(q.id,p.id,q.plan_id,plan.objective_id,q.tenant_id,q.project_id)::text
+            FROM company.tasks q
+            JOIN company.plans plan ON (plan.tenant_id,plan.project_id,plan.id) =
+                (q.tenant_id,q.project_id,q.plan_id)
+            JOIN company.task_dependencies d ON (d.tenant_id,d.project_id,d.task_id) =
+                (q.tenant_id,q.project_id,q.id)
+            JOIN company.tasks p ON (p.tenant_id,p.project_id,p.plan_id,p.id) =
+                (q.tenant_id,q.project_id,q.plan_id,d.depends_on_task_id)
+            WHERE q.title='Quality review' AND p.title='Production task';
+        """
+        with started(data, sock):
+            sql(sock, _build_commit_sql([(89, order[88])], include_bootstrap=False))
+            probe_result = sql(sock, "BEGIN;\n" + office_probe.read_text("utf-8") + "\nCOMMIT;")
+            before_restart = sql(sock, readback)
+            if "OFFICE_PLAN_TASK_DEPENDENCY_REPLAY_PASS" not in probe_result or not before_restart:
+                raise RuntimeError("Office dependency was not committed")
+        with started(data, sock):
+            if sql(sock, readback) != before_restart:
+                raise RuntimeError("Office dependency changed across restart")
+            qa_id, production_id, plan_id, objective_id, tenant_id, project_id = json.loads(before_restart)
+            with psycopg.connect(host=str(sock), dbname="postgres") as connection:
+                binding = read_office_task_binding(
+                    connection, tenant_id=tenant_id, project_id=project_id, task_id=qa_id,
+                )
+                if binding != (plan_id, objective_id, [production_id]):
+                    raise RuntimeError("Office bridge binding differs from the committed task")
+                if read_office_task_binding(
+                    connection, tenant_id=tenant_id, project_id=qa_id, task_id=qa_id,
+                ) is not None:
+                    raise RuntimeError("Office bridge returned a task outside the requested project")
+
+    result["persistent_upgrade_088_to_089_office_restart"] = True
+    result["office_bridge_binding_readback_after_restart"] = True
     result["persistent_upgrade_087_to_088"] = True
     result["cold_restart_readback"] = post_restart
     result["catalog_087_multitenant_load_200"] = True

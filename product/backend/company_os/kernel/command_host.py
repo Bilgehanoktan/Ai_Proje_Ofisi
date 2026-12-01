@@ -185,6 +185,12 @@ def execute(connection, auth, operation, args, *, timeout_ms=2000, read_command_
             ):
                 raise Blocked("EXACT_QUALIFICATION_DECISION_ROUTE_REQUIRED")
             sql = "SELECT company_private." + name + "(" + ",".join("%s::" + t for t in types) + ")"
+            if operation == "process.launch_reserve":
+                sql = (
+                    "WITH reservation(native) AS MATERIALIZED (" + sql + ") "
+                    "SELECT native, encode(sha256(convert_to("
+                    "(native->'result_payload'->'tuple')::text,'UTF8')),'hex') FROM reservation"
+                )
             if read_command_id is None:
                 cursor.execute(sql, tuple(args))
             else:
@@ -197,6 +203,11 @@ def execute(connection, auth, operation, args, *, timeout_ms=2000, read_command_
             row = cursor.fetchone()
             if not row or type(row[0]) is not dict:
                 raise Blocked("INVALID_NATIVE_RESULT")
+            launch_tuple_digest = None
+            if operation == "process.launch_reserve":
+                launch_tuple_digest = row[1] if len(row) == 2 else None
+                if not isinstance(launch_tuple_digest, str) or len(launch_tuple_digest) != 64:
+                    raise Blocked("NATIVE_LAUNCH_TUPLE_DIGEST_REQUIRED")
             if operation in CONSTRUCTOR_OPERATIONS:
                 if row[0].get("state") != "SUCCEEDED" or not row[0].get("command_id"):
                     raise Blocked("SEALED_CONSTRUCTOR_RECEIPT_REQUIRED")
@@ -230,7 +241,10 @@ def execute(connection, auth, operation, args, *, timeout_ms=2000, read_command_
         committing = True
         connection.commit()
         committing = False
-        return dict(result=result, command_receipt=receipt, snapshot=snapshot, operation=operation)
+        response = dict(result=result, command_receipt=receipt, snapshot=snapshot, operation=operation)
+        if launch_tuple_digest is not None:
+            response["launch_tuple_digest"] = launch_tuple_digest
+        return response
     except Exception:
         try:
             connection.rollback()

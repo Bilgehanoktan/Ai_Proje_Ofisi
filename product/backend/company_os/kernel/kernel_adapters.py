@@ -11,8 +11,31 @@ from company_os.kernel import command_host as host
 from company_os.kernel.execution_protocol import Denied, Unknown, canonical
 
 
+def reserve_office_launch(*, connect, auth, args, expected_scope):
+    """Return the committed capability and its PostgreSQL JSONB digest."""
+    if str(auth.get("project_id")) != expected_scope["project_id"] or str(args[0]) != expected_scope["task_id"]:
+        raise Denied("OFFICE_LAUNCH_RESERVATION_SCOPE_MISMATCH")
+    envelope = host.execute(connect(), auth, "process.launch_reserve", args)
+    result = envelope["result"]
+    launch = result["tuple"]
+    capability = result.get("capability_id")
+    if (
+        not capability
+        or capability != launch.get("capability_id")
+        or capability != envelope["command_receipt"].get("result_ref")
+        or result.get("spawned") is not False
+        or any(launch.get(key) != expected_scope[key] for key in ("tenant_id", "project_id", "task_id"))
+    ):
+        raise Unknown("OFFICE_LAUNCH_RESERVATION_READBACK_MISMATCH")
+    digest = envelope.get("launch_tuple_digest")
+    if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise Unknown("OFFICE_LAUNCH_RESERVATION_DIGEST_UNCONFIRMED")
+    return capability, digest
+
+
 def committed_launch_ticket(
-    *, connect, auth, args, codec, audience, clock, ticket_window_ns=5000000000
+    *, connect, auth, args, codec, audience, clock, ticket_window_ns=5000000000,
+    expected_scope=None,
 ):
     if type(ticket_window_ns) is not int or not 1 <= ticket_window_ns <= 5000000000:
         raise Denied("BOUNDED_TICKET_WINDOW_REQUIRED")
@@ -21,6 +44,10 @@ def committed_launch_ticket(
     if result.get("spawn_permitted") is not True:
         raise Denied("REPLAY_CANNOT_ISSUE_LAUNCH_TICKET")
     t = result["tuple"]
+    if expected_scope is not None and any(
+        t.get(key) != expected_scope[key] for key in ("tenant_id", "project_id", "task_id")
+    ):
+        raise Denied("COMMITTED_LAUNCH_SCOPE_MISMATCH")
     for key in ["controller_id", "controller_generation", "host_boot_id"]:
         if audience.get(key) != t[key]:
             raise Denied("EXACT_TICKET_AUDIENCE_REQUIRED")

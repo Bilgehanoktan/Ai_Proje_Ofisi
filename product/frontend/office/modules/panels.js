@@ -101,6 +101,14 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
     const taskTitle = agent.state === 'RUNNING' && agent.active_task_id ? agent.active_task_title : '';
     doc.getElementById('context-task-title').textContent = taskTitle || '';
     doc.getElementById('context-task').hidden = !taskTitle;
+    const taskButton = doc.getElementById('context-open-task');
+    const matchingRun = taskTitle && lastRuns.find((run) =>
+      run.task_id === agent.active_task_id && run.agent_instance_id === agent.agent_instance_id);
+    if (taskButton) {
+      taskButton.hidden = !matchingRun;
+      taskButton.textContent = agent.role_id === 'MGR-01' ? 'Planı ve ekip görevlerini aç' : 'Görev ayrıntısını aç';
+      taskButton.onclick = matchingRun ? () => inspectTask(matchingRun.task_id) : null;
+    }
     const evidence = doc.getElementById('context-evidence');
     evidence.replaceChildren();
     for (const [label, value] of [
@@ -189,24 +197,101 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
   }
 
   let lastRuns = [];
+  let lastPgTaskTotal = null;
   const runsFilterEl = doc.getElementById('office-runs-filter');
   if (runsFilterEl) {
-    runsFilterEl.addEventListener('change', () => renderOfficeRuns(lastRuns));
+    runsFilterEl.addEventListener('change', () => renderOfficeRuns(lastRuns, lastPgTaskTotal));
   }
 
-  function renderOfficeRuns(runs) {
+  function inspectTask(taskId) {
+    const box = doc.getElementById('office-runs-list');
+    const run = lastRuns.find((item) => item.task_id === taskId);
+    if (!box || !run) return;
+    if (runsFilterEl && !['ALL', run.state].includes(runsFilterEl.value)) runsFilterEl.value = 'ALL';
+    box.dataset.inspectedTaskId = taskId;
+    renderOfficeRuns(lastRuns);
+    const card = Array.from(box.children).find((item) => item.dataset.taskId === taskId);
+    const details = card?.querySelector('details');
+    if (details) {
+      details.open = true;
+      details.querySelector('summary')?.focus();
+    }
+  }
+
+  function renderDeliveryReviews(runs, connected = true) {
+    const container = doc.getElementById('delivery-reviews');
+    if (!container) return;
+    const reviews = runs.flatMap((run) => {
+      const seal = run.exec_result?.sealed_delivery;
+      if (run.state === 'WAITING_HUMAN' && /^[a-f0-9]{64}$/.test(seal?.seal_digest || '')) {
+        return [{
+          taskId: run.task_id, title: run.title, subject: seal.seal_digest,
+          sealed: true, evidenceId: seal.evidence_id, revision: seal.expected_task_revision,
+        }];
+      }
+      const report = run.ceo_final_report;
+      if (!report || !/^[a-f0-9]{64}$/.test(report.decision_subject_sha256 || '')) return [];
+      return [{
+        taskId: run.task_id, title: run.title,
+        subject: report.decision_subject_sha256,
+        technical: report.kernel_verification_status === 'PRODUCTION_CONFIRMED',
+        complete: report.all_accepted === true,
+      }];
+    });
+    const signature = JSON.stringify([connected, reviews]);
+    if (container.dataset.signature === signature) return;
+    container.dataset.signature = signature;
+    container.replaceChildren();
+    if (!reviews.length) {
+      const empty = doc.createElement('p');
+      empty.textContent = connected ? 'Henüz incelenecek teslim yok.' : 'Canlı ofis bağlantısı bekleniyor.';
+      container.append(empty);
+      return;
+    }
+    const list = doc.createElement('ul');
+    list.className = 'run-tree-list';
+    for (const review of reviews) {
+      const item = doc.createElement('li');
+      item.className = 'run-tree-node';
+      const button = doc.createElement('button');
+      button.type = 'button';
+      button.className = 'mini-btn';
+      button.textContent = review.title;
+      button.addEventListener('click', () => inspectTask(review.taskId));
+      const state = doc.createElement('small');
+      state.textContent = (review.sealed ? [
+        'İnsan kararı bekleniyor',
+        `Bağımsız kanıt ${review.evidenceId} · Revizyon ${review.revision}`,
+        `Mühür SHA-256 ${review.subject}`,
+      ] : [
+        review.complete ? 'İnsan incelemesi bekleniyor' : 'Düzeltme gerekli',
+        review.technical ? 'Üretim Kernel makbuzu bağlı' : 'Kernel makbuzu eksik',
+        `SHA-256 ${review.subject}`,
+      ]).join(' · ');
+      item.append(button, state);
+      list.append(item);
+    }
+    container.append(list);
+  }
+
+  function renderOfficeRuns(runs, pgTaskTotal = lastPgTaskTotal) {
     const box = doc.getElementById('office-runs-list');
     if (!box) return;
     lastRuns = Array.isArray(runs) ? runs : [];
+    if (Number.isInteger(pgTaskTotal)) lastPgTaskTotal = pgTaskTotal;
     const summaryEl = doc.getElementById('office-runs-summary');
     if (summaryEl) {
       if (!lastRuns.length) {
-        summaryEl.textContent = '';
+        summaryEl.textContent = Number.isInteger(lastPgTaskTotal)
+          ? `Kernel PG Toplam: ${lastPgTaskTotal}`
+          : '';
       } else {
         const accepted = lastRuns.filter((r) => r.state === 'ACCEPTED').length;
         const running = lastRuns.filter((r) => r.state === 'RUNNING' || r.state === 'QUEUED').length;
         const failed = lastRuns.filter((r) => r.state === 'REJECTED' || r.state === 'ERROR').length;
-        summaryEl.textContent = `Toplam ${lastRuns.length} · Kabul: ${accepted} · Aktif: ${running} · Red/Hata: ${failed}`;
+        const kernelCount = lastRuns.filter((r) => r.db_persisted).length;
+        const pgPrefix = Number.isInteger(lastPgTaskTotal) ? `Kernel PG: ${lastPgTaskTotal} · ` : '';
+        summaryEl.textContent = `${pgPrefix}Son ${lastRuns.length} koşu (${kernelCount} PG) · Kabul: ${accepted} · Aktif: ${running} · Red/Hata: ${failed}`;
       }
     }
     const activeFilter = runsFilterEl ? runsFilterEl.value : 'ALL';
@@ -214,6 +299,7 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
       ? lastRuns
       : lastRuns.filter((r) => r.state === activeFilter);
     const childrenByParent = new Map();
+    const runsByTask = new Map(lastRuns.map((run) => [run.task_id, run]));
     lastRuns.forEach((r) => {
       if (r.parent_task_id) {
         const list = childrenByParent.get(r.parent_task_id) || [];
@@ -223,6 +309,8 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
     });
     const visibleIds = new Set(visibleAll.map((r) => r.task_id));
     const rootRuns = visibleAll.filter((r) => !r.parent_task_id || !visibleIds.has(r.parent_task_id));
+    const inspectedRun = visibleAll.find((run) => run.task_id === box.dataset.inspectedTaskId);
+    if (inspectedRun && !rootRuns.includes(inspectedRun)) rootRuns.push(inspectedRun);
     const visibleRuns = [...rootRuns].sort((a, b) => {
       const aCeo = a.ceo_final_report?.summary ? 2 : (a.role_id === 'MGR-01' ? 1 : 0);
       const bCeo = b.ceo_final_report?.summary ? 2 : (b.role_id === 'MGR-01' ? 1 : 0);
@@ -240,6 +328,7 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
     box.querySelector(':scope > p')?.remove();
     const stateLabels = new Map([
       ['QUEUED', 'Kuyrukta'],
+      ['BLOCKED', 'Engellendi'],
       ['RUNNING', 'Çalışıyor'],
       ['ACCEPTED', 'Kabul edildi'],
       ['REJECTED', 'Reddedildi'],
@@ -259,18 +348,47 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
       if (box.children[index] !== card) box.insertBefore(card, box.children[index] ?? null);
       card.dataset.state = run.state;
       card.querySelector('h3').textContent = run.title;
-      card.querySelector('.run-status').textContent = stateLabels.get(run.state) ?? run.state;
+      const taskStatus = (item) => item.wait_reason === 'SUPERVISOR_ADMISSION_PENDING'
+        ? 'Supervisor yürütme kaydı bekleniyor'
+        : stateLabels.get(item.state) ?? item.state;
+      card.querySelector('.run-status').textContent = taskStatus(run);
       card.querySelector('.run-context').textContent = `${run.work_type} · ${run.role_id}`;
       const result = card.querySelector('details');
       const meta = result.querySelector('.run-meta');
-      const dbNote = run.db_persisted ? 'Kernel PG kaydedildi' : 'Yerel ajan koşusu (Kernel oturumu yok)';
+      const kTaskRef = run.db_receipt?.task_id ? ` (task=${String(run.db_receipt.task_id).slice(0, 8)})` : '';
+      const planNote = run.db_receipt?.plan_id ? `Plan: ${run.db_receipt.plan_id}` : '';
+      const dbNote = run.db_persisted ? `Kernel PG kaydedildi${kTaskRef}` : 'Arşiv koşusu (086 öncesi)';
       const verNote = run.verification
-        ? `Doğrulama: ${run.verification.reason} (${run.verification.verified_by})`
+        ? (run.verification.evidence_scope === 'LOCAL_STRUCTURAL_CHECK'
+          || run.verification.verified_by === 'INDEPENDENT_LOCAL_VERIFIER')
+          ? `Yerel çıktı kontrolü: ${run.verification.reason}`
+          : `Doğrulama: ${run.verification.reason} (${run.verification.verified_by})`
         : (run.error ? `Hata: ${run.error}` : '');
-      const tokNote = run.exec_result
+      const tokNote = run.exec_result?.model
         ? ` · Model: ${run.exec_result.model} · ${run.exec_result.eval_count || 0} token · ${run.exec_result.total_duration_ms || 0} ms`
         : '';
-      meta.textContent = [dbNote, verNote].filter(Boolean).join(' · ') + tokNote;
+      const failedRoles = run.delegation_failed_roles ?? [];
+      const delegationNote = failedRoles.length ? `Atanamayan görev rolleri: ${failedRoles.join(', ')}` : '';
+      const reviewSource = run.exec_result?.qa_review_source;
+      const reviewNote = reviewSource
+        ? `QA inceleme girdisi: ${reviewSource.production_task_id} · SHA-256 ${reviewSource.response_sha256}${reviewSource.truncated ? ' · alıntı' : ''}`
+        : '';
+      const kernelProof = run.exec_result?.delivery_evidence;
+      const proofNote = kernelProof
+        ? `Teknik kabul: ${kernelProof.record_id} · Deneme: ${kernelProof.attempt_id} · Kanıt: ${kernelProof.evidence_id}`
+        : '';
+      meta.textContent = [dbNote, planNote, verNote, delegationNote, reviewNote, proofNote].filter(Boolean).join(' · ') + tokNote;
+      if (kernelProof?.scope === 'KERNEL_TECHNICAL_ACCEPTANCE') {
+        const reference = new URLSearchParams({
+          task: run.task_id,
+          attempt: kernelProof.attempt_id,
+          record: kernelProof.record_id,
+        });
+        const proofLink = doc.createElement('a');
+        proofLink.href = `/tasks#technical-acceptance?${reference}`;
+        proofLink.textContent = 'Kernel teknik kabul kaydını aç';
+        meta.append(' · ', proofLink);
+      }
       const response = run.exec_result?.response;
       result.querySelector('summary').textContent = response ? 'Görev çıktısı' : 'Görev ayrıntıları';
       let pre = result.querySelector('.run-output');
@@ -318,24 +436,38 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
           `Delegasyon Ağacı · ${acceptedChildren}/${children.length} alt görev kabul · ${totalTokens} token · ${totalMs} ms`;
         const treeList = treeBox.querySelector('.run-tree-list');
         treeList.replaceChildren();
-        children.forEach((child) => {
+        children.filter((child) => visibleIds.has(child.task_id)).forEach((child) => {
           const li = doc.createElement('li');
           li.className = 'run-tree-node';
           li.dataset.state = child.state;
           const top = doc.createElement('div');
           top.className = 'run-tree-node-top';
-          const nameSpan = doc.createElement('strong');
-          nameSpan.textContent = child.title;
+          const taskButton = doc.createElement('button');
+          taskButton.type = 'button';
+          taskButton.textContent = child.title;
+          taskButton.addEventListener('click', () => inspectTask(child.task_id));
           const badgeSpan = doc.createElement('span');
-          badgeSpan.className = 'run-status';
-          badgeSpan.textContent = stateLabels.get(child.state) ?? child.state;
-          top.append(nameSpan, badgeSpan);
+          badgeSpan.className = 'run-tree-status';
+          badgeSpan.textContent = taskStatus(child);
+          top.append(taskButton, badgeSpan);
           const sub = doc.createElement('small');
           sub.className = 'run-tree-node-meta';
           const cTok = child.exec_result ? `${child.exec_result.eval_count || 0} token · ${child.exec_result.total_duration_ms || 0} ms` : 'bekliyor';
           const cVer = child.verification?.reason || child.error || '';
-          sub.textContent = [`${child.work_type} · ${child.role_id}`, cTok, cVer].filter(Boolean).join(' · ');
+          const dependency = child.depends_on_task_id && runsByTask.get(child.depends_on_task_id);
+          const dependencyNote = child.depends_on_task_id
+            ? `Önkoşul: ${dependency?.title ?? child.depends_on_task_id}`
+            : '';
+          sub.textContent = [`${child.work_type} · ${child.role_id}`, cTok, cVer, dependencyNote].filter(Boolean).join(' · ');
           li.append(top, sub);
+          if (dependency) {
+            const prerequisiteLink = doc.createElement('button');
+            prerequisiteLink.type = 'button';
+            prerequisiteLink.className = 'mini-btn';
+            prerequisiteLink.textContent = `Önkoşulu aç: ${dependency.title}`;
+            prerequisiteLink.addEventListener('click', () => inspectTask(dependency.task_id));
+            li.append(prerequisiteLink);
+          }
           treeList.append(li);
         });
       } else {
@@ -350,7 +482,13 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
           const head = doc.createElement('div');
           head.className = 'run-ceo-report-head';
           const title = doc.createElement('strong');
-          title.textContent = 'CEO Nihai Raporu';
+          title.textContent = 'CEO Ekip Raporu · Ajan değerlendirmesi';
+          const btnGroup = doc.createElement('div');
+          btnGroup.className = 'mini-actions';
+          const dlLink = doc.createElement('a');
+          dlLink.className = 'mini-btn ceo-download-link';
+          dlLink.textContent = '.md İndir';
+          dlLink.hidden = true;
           const copyBtn = doc.createElement('button');
           copyBtn.type = 'button';
           copyBtn.className = 'mini-btn';
@@ -364,11 +502,31 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
               }).catch(() => {});
             }
           });
-          head.append(title, copyBtn);
+          btnGroup.append(dlLink, copyBtn);
+          head.append(title, btnGroup);
+          const savedMeta = doc.createElement('small');
+          savedMeta.className = 'run-meta ceo-saved-path';
           const ceoReportEl = doc.createElement('pre');
           ceoReportEl.className = 'run-output run-ceo-report';
-          ceoBox.append(head, ceoReportEl);
+          ceoBox.append(head, savedMeta, ceoReportEl);
           result.append(ceoBox);
+        }
+        const dlLink = ceoBox.querySelector('.ceo-download-link');
+        if (dlLink) {
+          const fname = run.ceo_final_report.report_filename;
+          if (fname) {
+            dlLink.href = `/api/ceo-reports?file=${encodeURIComponent(fname)}`;
+            dlLink.download = fname;
+            dlLink.hidden = false;
+          } else {
+            dlLink.hidden = true;
+          }
+        }
+        const savedMeta = ceoBox.querySelector('.ceo-saved-path');
+        if (savedMeta) {
+          savedMeta.textContent = run.ceo_final_report.saved_report_path
+            ? `Kalıcı arşiv: ${run.ceo_final_report.saved_report_path}`
+            : '';
         }
         const ceoReportEl = ceoBox.querySelector('.run-ceo-report');
         if (ceoReportEl && ceoReportEl.textContent !== run.ceo_final_report.summary) {
@@ -494,6 +652,7 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
 
   function renderConnectionLoss(lastSnapshotAt) {
     doc.getElementById('context-task').hidden = true;
+    renderDeliveryReviews([], false);
     const badge = doc.getElementById('mode-badge');
     badge.classList.remove('live');
     badge.textContent = lastSnapshotAt ? 'Bağlantı kesildi' : 'Canlı veri yok';
@@ -909,6 +1068,7 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
     renderSampleRoleContext,
     renderAgentInstancesList,
     renderOfficeRuns,
+    renderDeliveryReviews,
     renderMemoryPromotions,
     renderBudgetAndEffects,
     renderApprovalsBadge,

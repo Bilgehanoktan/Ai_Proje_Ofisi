@@ -301,6 +301,8 @@ class PilotWorkflow:
         profile_digest,
         build_digest,
         acceptance_criteria_digest,
+        expected_office_scope=None,
+        defer_acceptance=False,
     ):
         with self.lock:
             if self.used:
@@ -310,6 +312,8 @@ class PilotWorkflow:
             _digest(value)
         if type(expected_task_revision) is not int or expected_task_revision < 1:
             raise Denied("EXACT_TASK_REVISION_REQUIRED")
+        if type(defer_acceptance) is not bool:
+            raise Denied("EXACT_ACCEPTANCE_MODE_REQUIRED")
         # Verify the authenticated tuple before dispatch, then require the same
         # tuple after dispatch. CommittedController revalidates under Kernel locks.
         ticket = self.dispatcher.codec.verify(
@@ -319,6 +323,12 @@ class PilotWorkflow:
         process = self.ports["process_id"]
         binding = self.ports["binding"]
         auth = self.ports["worker_auth"]
+        if expected_office_scope is not None and expected_office_scope != {
+            "task_id": str(auth["task_id"]),
+            "project_id": str(auth["project_id"]),
+            "tenant_id": str(self.ports["proposal_signer"].tenant),
+        }:
+            raise Denied("WORKFLOW_OFFICE_TASK_SCOPE_MISMATCH")
         if (
             launch_tuple["process_id"] != process
             or launch_tuple["task_id"] != auth["task_id"]
@@ -378,18 +388,61 @@ class PilotWorkflow:
                 acceptance_criteria_digest=acceptance_criteria_digest,
             )
             report = self.verifier.verify(expected=copy.deepcopy(expected))
-            accepted = self.pipeline.seal_and_accept(**expected, oracle_report=report)
+            accepted = self.pipeline.seal_and_accept(
+                **expected, oracle_report=report, defer_acceptance=defer_acceptance,
+            )
+            if defer_acceptance:
+                if accepted.get("acceptance") is not None or not all(
+                    accepted.get(key) for key in ("verification_id", "evidence_id", "seal_digest")
+                ):
+                    raise Unknown("WORKFLOW_DEFERRED_EVIDENCE_READBACK_MISMATCH")
+                return {
+                    "outcome": "KERNEL_VERIFICATION_SEALED",
+                    "pilot": result,
+                    "verification": accepted,
+                    "acceptance_subject": {
+                        "tenant_id": str(self.ports["proposal_signer"].tenant),
+                        "project_id": str(auth["project_id"]),
+                        **expected,
+                        "verification_run_id": accepted["verification_id"],
+                        "evidence_id": accepted["evidence_id"],
+                        "seal_digest": accepted["seal_digest"],
+                    },
+                    "human_acceptance": "PENDING",
+                    "g0": "OPEN",
+                }
             decision = accepted.get("acceptance", {})
             if (
                 decision.get("state") != "ACCEPTED"
                 or decision.get("task_id") != expected["task_id"]
                 or decision.get("attempt_id") != expected["attempt_id"]
+                or not decision.get("acceptance_id")
+                or not accepted.get("evidence_id")
+                or not accepted.get("verification_id")
+                or decision.get("evidence_id") != accepted["evidence_id"]
+                or decision.get("seal_digest") != accepted.get("seal_digest")
+                or decision.get("head_digest") != expected["head_digest"]
+                or type(decision.get("task_revision")) is not int
+                or decision["task_revision"] != expected_task_revision + 1
             ):
                 raise Unknown("WORKFLOW_ACCEPTANCE_READBACK_MISMATCH")
             return dict(
                 outcome="KERNEL_ACCEPTANCE_RECORDED",
                 pilot=result,
                 verification=accepted,
+                delivery_evidence={
+                    "scope": "KERNEL_TECHNICAL_ACCEPTANCE",
+                    "project_id": str(auth["project_id"]),
+                    "tenant_id": str(self.ports["proposal_signer"].tenant),
+                    "task_id": expected["task_id"],
+                    "attempt_id": expected["attempt_id"],
+                    "record_id": decision["acceptance_id"],
+                    "verification_run_id": accepted["verification_id"],
+                    "evidence_id": accepted["evidence_id"],
+                    "build_digest": expected["build_digest"],
+                    "head_digest": expected["head_digest"],
+                    "task_revision": decision["task_revision"],
+                },
                 human_acceptance="NOT_CLAIMED",
                 g0="OPEN",
             )

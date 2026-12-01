@@ -534,6 +534,12 @@
       "sha256": "035881f972c1be3f123fa61c532fabd76ff4f3662ec30a48e154b26792c9a85a",
       "origin": "application/agent-instance-registry-v1",
       "baseline_sha256": null
+    },
+    {
+      "path": "database/sources/089_OFFICE_CONSTRUCTOR_POLICY_READ.sql",
+      "sha256": "cca93abca1134ba26aeeb8e3a3519578703352e44e5e17a102ab5b3b7010d9d8",
+      "origin": "application/office-constructor-policy-read-v1",
+      "baseline_sha256": null
     }
   ],
   "implementation_status": "SOURCE_ADAPTED_NOT_DEPLOYABLE",
@@ -555,6 +561,7 @@
     "085_APPLICATION_BOOTSTRAP_WINDOW_V1: exact-session wrapper for existing r56 trusted clock/root checks; no new authority or writes",
     "086_APPLICATION_OWNER_AUTH_RECOVERY_V1: post-bootstrap owner auth, session revocation and rotation recovery on live project clock; no root expiry extension or grant/membership writes",
     "087_MOD012_MOD014_EXTENSIONS_CANDIDATE: additive tenant-isolated tables for MOD-012 catalog/memory promotions, MOD-013 work template validations, and MOD-014 external effect ledger with FORCE RLS and separation-of-duties CHECK",
-    "088_AGENT_INSTANCE_REGISTRY_CANDIDATE: canonical AgentInstance & task attempt binding tables with FORCE RLS, tenant isolation policy, and single-active-attempt uniqueness"
+    "088_AGENT_INSTANCE_REGISTRY_CANDIDATE: canonical AgentInstance & task attempt binding tables with FORCE RLS, tenant isolation policy, and single-active-attempt uniqueness",
+    "089_OFFICE_CONSTRUCTOR_POLICY_READ: internal constructor RLS registry column reads"
   ]
 }

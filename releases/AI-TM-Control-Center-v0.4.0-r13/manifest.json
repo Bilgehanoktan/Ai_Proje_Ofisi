@@ -1,0 +1,30 @@
+{
+  "version": "0.4.0-r13",
+  "files": {
+    "CHANGELOG.md": "31e2f8d4941623a56d1554f3dc8d74e5d2363b900c514c2278ca74544aa17278",
+    "R12-KABUL.md": "8b05fdf8005aa357d58a125b8b164754efab38fbc99317c64d09faecd3935d20",
+    "R13-KABUL.md": "42c33dbf1b533fbee09941e47e315df0d5b3e458af5c122f4da42e5c23c60638",
+    "README.md": "81c43473231f0ed88a5f1e44b856722f9d8ef24220570d617434a1233f2eaf2e",
+    "Start-Control-Center.cmd": "6dec860332bc663e25a49f3353688a9cf2375efb5fcceee19d0fe96094c84122",
+    "agent_manager.py": "bf8b707129fc543721cadd57731d2e0a3a1f08dcae3101a66a08fe8440d2d5b9",
+    "bridge-read.ps1": "8a63c9a627ee8e6d38237041d3fd7cd01c2f7c955b276f2208af839092da9342",
+    "control_center.py": "c631498f86a146cb9a4510ec450472e5adceb999c0062d990849edc22938a1c8",
+    "controller.py": "f8a9a0dac5ab68768a07497690f4006edc92f4e01b4b5fe2e69f0d6776fe05ff",
+    "dashboard.py": "d781995c9a03bb56deaebd2a73bdd2ce1136bcefe6dcb81b029254f9abb646d3",
+    "fixtures/dispatcher.py": "6542575a1715b05877c661daae2d153100784231ca332e077c6e28252e4c842e",
+    "kaggle_center.py": "7aaccc0a9678dc137d3fc92fe9d2a2c84866be7c1f167796feab4be75681d6a8",
+    "legacy_manager.py": "2ff560f3e339b60eb149729711d23d1e7be27280225059a6d78cd089b4418ce8",
+    "manager.py": "e243f86bfd0ceb8eddea4bd01c3f5bcee56473f7858b41fb63128591a867b14f",
+    "quota_probe.py": "eec7628e8600d20eddfb38a0a207cfb1cea70726e0d0e7740535cdc53aabdb42",
+    "runtime.py": "3748ccc5e74745d84764fb570c53d1b5e7ee4d5ef5740905a41270c6845c8a31",
+    "test-results.txt": "a2d9d4350a68d1f8fe7b99d80f2eed0722f1024e7bde3cc7cb62e4fd93f5b2af",
+    "test_agent_manager.py": "b3b545978162143106f40b817acd2804404be322caccb6b4c503712a56e5395b",
+    "test_control_center.py": "a64c3275054c802e02f0996d4be25e63f3a63c330ce01b713516f4c45952050a",
+    "test_dashboard.py": "1f37a0259ae8263d404867b08dd3691a0298b61a331555fdbbc9c276cfae264b",
+    "test_kaggle_center.py": "1a7b5915d0298d68ad726ba01e291404c8a8579c378c76b17321168b3ba205b3",
+    "test_provider.py": "102ceb61f787b16c65d74b76eaca67de4fb37758ab8487410aa574991547fb8b",
+    "test_quota_probe.py": "2f6858a7a84b7d96a75253cabc6594ec132618d9579a8939e7a9ad8c72b742d5",
+    "test_r11.py": "413409b5338b3f4e6398e9c922fe688054d15ed960939415758a75b28802a2e8",
+    "verify_package.py": "1fc97b50b12d32801a9b0e802257b7dedf9700d82a807f167e39349b66b35dcb"
+  }
+}

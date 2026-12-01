@@ -12,6 +12,7 @@ from pathlib import Path
 from company_os.api.http.app import make_wsgi_app
 from company_os.engine.ollama_adapter import OllamaClient, OllamaError, OllamaGenerationResult
 from company_os.runtime.live_task_runner import (
+    OfficeTaskCommitUnconfirmed,
     ENGINEER_PILOT_PROMPT,
     ENGINEER_PILOT_VERSION,
     LiveOfficeTaskRunner,
@@ -128,7 +129,11 @@ class LiveOfficeTaskRunnerTests(unittest.TestCase):
         verdict = verify_office_task_output(
             task, dict(result, broker_read_receipt={"relative_path": task["read_path"]})
         )
-        self.assertTrue(verdict["accepted"])
+        self.assertFalse(verdict["accepted"])
+        self.assertEqual(verdict["reason"], "FAILED_BROKER_READ_RECEIPT_EVIDENCE_PRESENT")
+        self.assertTrue(verify_office_task_output(
+            task, dict(result, broker_read_receipt={"relative_path": task["read_path"], "sha256": "a" * 64})
+        )["accepted"])
 
         bad_sheet = verify_office_task_output(
             {"work_type": "SPREADSHEET", "read_path": "budget.xlsx"},
@@ -316,13 +321,215 @@ class LiveOfficeTaskRunnerTests(unittest.TestCase):
         final_parent = all_runs[parent["task_id"]]
         self.assertIsNotNone(final_parent["ceo_final_report"])
         self.assertTrue(final_parent["ceo_final_report"]["all_accepted"])
+        report = final_parent["ceo_final_report"]
+        self.assertEqual(report["decision"], "İNSAN KARARI BEKLENİYOR")
+        self.assertEqual(report["kernel_verification_status"], "UNCONFIRMED")
+        subject = report["decision_subject"]
+        self.assertEqual(subject["task_id"], parent["task_id"])
+        self.assertEqual({item["task_id"] for item in subject["tasks"]}, set(parent_rec["delegated_task_ids"]))
+        self.assertTrue(all(item["verification_scope"] == "LOCAL_STRUCTURAL_CHECK" for item in subject["tasks"]))
+        subject_bytes = json.dumps(subject, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        self.assertEqual(report["decision_subject_sha256"], hashlib.sha256(subject_bytes).hexdigest())
         self.assertEqual(final_parent["ceo_final_report"]["completed_subtasks"], 2)
         event_types = [ev.event_type for ev in runner.recent_events()]
         self.assertIn("CeoDelegatedSubtasks", event_types)
         self.assertIn("CeoFinalReportReady", event_types)
 
+    def test_ceo_children_keep_parent_kernel_plan_after_snapshot_reload(self):
+        from company_os.runtime.deliverables_store import OfficeDeliverablesStore
+
+        submissions = []
+
+        def persist(spec, bearer):
+            submissions.append(spec)
+            return {"task_id": f"task-{spec['role_id']}", "plan_id": "kernel-plan"}
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = OfficeDeliverablesStore(Path(directory))
+            runner = LiveOfficeTaskRunner(
+                tenant_id="t1",
+                ollama_client=_StubOllama("1. Uygulama ve kalite adımları belirlendi."),
+                persist_submission=persist,
+                deliverables_store=store,
+                poll_interval_seconds=0.0,
+            )
+            parent = runner.submit_task({
+                "title": "Yeni API ucunu tasarla",
+                "goal": "Hedefi uzman ve kalite kontrol görevlerine ayır.",
+                "work_type": "SOFTWARE",
+                "role_id": "MGR-01",
+                "delegation_parent_task_id": "untrusted",
+            })
+            runner.run_once()
+            self.assertNotIn("delegation_parent_task_id", submissions[0])
+            self.assertEqual(len(submissions), 3)
+            for spec in submissions[1:]:
+                self.assertEqual(spec["delegation_parent_task_id"], parent["task_id"])
+                self.assertEqual(spec["delegation_plan_id"], "kernel-plan")
+            self.assertEqual(submissions[2]["delegation_depends_on_task_id"], "task-EXP-01")
+
+            reopened = LiveOfficeTaskRunner(tenant_id="t1", deliverables_store=store, ollama_client=runner.ollama)
+            runs = {item["task_id"]: item for item in reopened.list_runs(limit=10)}
+            root = runs[parent["task_id"]]
+            self.assertEqual(len(root["delegated_task_ids"]), 2)
+            for child_id in root["delegated_task_ids"]:
+                self.assertEqual(runs[child_id]["db_receipt"]["plan_id"], "kernel-plan")
+                self.assertEqual(runs[child_id]["parent_task_id"], root["task_id"])
+            self.assertEqual(runs["task-QA-01"]["depends_on_task_id"], "task-EXP-01")
+
+            production = runner._claim_next()
+            self.assertEqual(production["task_id"], "task-EXP-01")
+            self.assertIsNone(runner._claim_next())
+            output = runner._execute_task(production)
+            runner._verify_task(production, output)
+            qa = runner._claim_next()
+            self.assertEqual(qa["task_id"], "task-QA-01")
+            review = runner._execute_task(qa)
+            self.assertIn(output["response"], runner.ollama.calls[-1]["prompt"])
+            self.assertEqual(review["qa_review_source"]["production_task_id"], production["task_id"])
+            self.assertEqual(review["qa_review_source"]["response_sha256"], output["response_sha256"])
+
+    def test_ceo_report_preserves_failed_qa_assignment(self):
+        def persist(spec, bearer):
+            if spec["role_id"] == "QA-01":
+                raise PermissionError("QA assignment refused")
+            return {}
+
+        runner = LiveOfficeTaskRunner(
+            tenant_id="t1",
+            ollama_client=_StubOllama("1. Uygulama ve kalite adımları belirlendi."),
+            persist_submission=persist,
+            poll_interval_seconds=0.0,
+        )
+        parent = runner.submit_task({
+            "title": "Yeni API ucunu tasarla",
+            "goal": "Hedefi uzman ve kalite kontrol görevlerine ayır.",
+            "work_type": "SOFTWARE",
+            "role_id": "MGR-01",
+        })
+        runner.run_once()
+        runner.run_once()
+
+        runs = {run["task_id"]: run for run in runner.list_runs(limit=10)}
+        completed = runs[parent["task_id"]]
+        self.assertEqual(completed["delegation_failed_roles"], ["QA-01"])
+        self.assertFalse(completed["ceo_final_report"]["all_accepted"])
+        self.assertIn("1/2", completed["ceo_final_report"]["summary"])
+
+    def test_canonical_software_runner_preserves_exact_delivery_evidence(self):
+        proof = {
+            "scope": "KERNEL_TECHNICAL_ACCEPTANCE", "task_id": "native-task",
+            "project_id": "fixture-project", "tenant_id": "t1", "attempt_id": "native-attempt",
+            "record_id": "acceptance", "verification_run_id": "verification",
+            "evidence_id": "evidence", "build_digest": "a" * 64, "head_digest": "b" * 64, "task_revision": 2,
+        }
+        model = _StubOllama("Local fallback must never be called")
+        verification = {
+            "verification_id": "verification", "evidence_id": "evidence",
+            "acceptance": {"state": "ACCEPTED", "task_id": "native-task",
+                           "attempt_id": "native-attempt", "acceptance_id": "acceptance",
+                           "head_digest": "b" * 64, "task_revision": 2},
+        }
+
+        def execute(evidence):
+            ready = False
+            runner = LiveOfficeTaskRunner(
+                ollama_client=model, project_id="fixture-project",
+                persist_submission=lambda spec, bearer: {"task_id": "native-task"},
+                canonical_software_runner=lambda task: {
+                    "outcome": "KERNEL_ACCEPTANCE_RECORDED",
+                    "delivery_evidence": evidence, "verification": verification,
+                },
+                canonical_software_ready=lambda scope: ready,
+            )
+            runner.submit_task({"title": "Canonical software", "goal": "Exercise the configured workflow"})
+            self.assertIsNone(runner.run_once())
+            pending = runner.list_runs()[0]
+            self.assertEqual(pending["state"], "QUEUED")
+            self.assertEqual(pending["wait_reason"], "SUPERVISOR_ADMISSION_PENDING")
+            ready = True
+            runner.run_once()
+            return runner.list_runs()[0]
+
+        run = execute(proof)
+        self.assertEqual(run["exec_result"]["delivery_evidence"], proof)
+        self.assertEqual(run["verification"]["evidence_scope"], "KERNEL_TECHNICAL_ACCEPTANCE")
+        self.assertEqual(run["attempt_id"], proof["attempt_id"])
+        for changes in ({"tenant_id": "foreign"}, {"attempt_id": "wrong-attempt"},
+                        {"record_id": "wrong-record"}, {"build_digest": "malformed"}, {"task_revision": 1}):
+            with self.subTest(changes=changes):
+                rejected = execute({**proof, **changes})
+                self.assertEqual(rejected["state"], "ERROR")
+                self.assertIsNone(rejected["exec_result"])
+        self.assertEqual(model.calls, [])
+
+
+    def test_sealed_software_waits_for_human_without_accepting_or_rejecting(self):
+        subject = {
+            "task_id": "native-task", "project_id": "fixture-project", "tenant_id": "t1",
+            "attempt_id": "native-attempt", "expected_task_revision": 2,
+            "verification_run_id": "verification", "evidence_id": "evidence",
+            "build_digest": "a" * 64, "head_digest": "b" * 64, "seal_digest": "c" * 64,
+        }
+        verification = {
+            "verification_id": "verification", "evidence_id": "evidence", "seal_digest": "c" * 64,
+        }
+        accepted = []
+        for evidence_id, outcome in (("evidence", "WAITING_HUMAN"), ("other", "ERROR")):
+            with self.subTest(evidence_id=evidence_id):
+                runner = LiveOfficeTaskRunner(
+                    ollama_client=_StubOllama("unused"), project_id="fixture-project",
+                    persist_submission=lambda spec, bearer: {"task_id": "native-task"},
+                    canonical_software_runner=lambda task: {
+                        "outcome": "KERNEL_VERIFICATION_SEALED", "human_acceptance": "PENDING",
+                        "acceptance_subject": {**subject, "evidence_id": evidence_id},
+                        "verification": verification,
+                    },
+                    on_task_accepted=accepted.append,
+                )
+                runner.submit_task({"title": "Canonical software", "goal": "Review sealed evidence"})
+                self.assertEqual(runner.run_once().outcome, outcome)
+                run = runner.list_runs()[0]
+                self.assertEqual(run["state"], outcome)
+                if outcome == "WAITING_HUMAN":
+                    self.assertEqual(run["exec_result"]["sealed_delivery"]["evidence_id"], evidence_id)
+                    self.assertFalse(run["verification"]["accepted"])
+        self.assertEqual(accepted, [])
+
 
 class OfficeTasksWsgiTests(unittest.TestCase):
+    def test_wsl_submission_timeout_is_uncertain_and_does_not_retry(self):
+        from subprocess import TimeoutExpired
+        from unittest.mock import Mock, patch
+
+        from scripts.operations import start_office_local as launcher
+
+        fixture = Mock()
+        fixture.is_file.return_value = True
+        fixture.read_bytes.return_value = b"synthetic-profile"
+        with (
+            patch.object(launcher.sys, "platform", "win32"),
+            patch.object(launcher, "DEFAULT_KERNEL_PROFILE", fixture),
+            patch.object(launcher.subprocess, "run", side_effect=TimeoutExpired("wsl", 30)) as run,
+        ):
+            with self.assertRaises(OfficeTaskCommitUnconfirmed):
+                launcher._persist_submission_via_wsl_kernel(
+                    "fixture", {}, None, require_session_token=False,
+                )
+        run.assert_called_once()
+
+    def test_unconfirmed_kernel_commit_returns_conflict(self):
+        def unconfirmed(payload, bearer):
+            raise OfficeTaskCommitUnconfirmed()
+
+        app = make_wsgi_app(office_task_submitter=unconfirmed)
+        status, body = self._call(
+            app, "POST", "/api/office-tasks", body=b"{}",
+            headers={"CONTENT_TYPE": "application/json", "HTTP_ORIGIN": "http://127.0.0.1:8765"},
+        )
+        self.assertEqual(status, "409 Conflict")
+        self.assertEqual(json.loads(body), {"error": "OFFICE_TASK_COMMIT_UNCONFIRMED"})
+
     def _call(self, app, method: str, path: str, *, body: bytes = b"", headers: dict[str, str] | None = None):
         status_box = []
 
@@ -456,14 +663,16 @@ class OfficeTasksWsgiTests(unittest.TestCase):
                     "checklist": ["ok"],
                     "read_path": t.get("read_path"),
                 },
+                WorkType.RESEARCH: lambda t: {"read_path": t.get("read_path")},
             },
-            allowed_read_paths=frozenset({"budget.xlsx"}),
+            allowed_read_paths=frozenset({"budget.xlsx", "notes.txt"}),
         )
         runner = LiveOfficeTaskRunner(
             ollama_client=_StubOllama("Tablo ve yükümlülük çıktısı Broker üzerinden doğrulandı."),
             queue_runner=queue_runner,
+            research_broker_reader=lambda path: {"relative_path": path, "receipt_id": "fixture-research"},
             spreadsheet_broker_reader=lambda path: {"relative_path": path, "sheet_digest": "sha256:sheet1"},
-            obligation_web_reader=lambda path: {"source": path, "uncertainty": 0.1},
+            obligation_web_reader=lambda path: {"source": path, "uncertainty": 0.1, "sha256": "a" * 64},
         )
         t1 = runner.submit_task(
             {
@@ -494,8 +703,26 @@ class OfficeTasksWsgiTests(unittest.TestCase):
         self.assertEqual(runs[t2["task_id"]]["state"], "ACCEPTED")
         self.assertEqual(
             runs[t2["task_id"]]["exec_result"]["broker_read_receipt"],
-            {"source": "reg_2026.html", "uncertainty": 0.1},
+            {"source": "reg_2026.html", "uncertainty": 0.1, "sha256": "a" * 64},
         )
+        for work_type, path, evidence in (
+            ("SPREADSHEET", "budget.xlsx", {"sheet_digest": "sha256:sheet1"}),
+            ("RESEARCH", "notes.txt", {"receipt_id": "fixture-research"}),
+            ("OBLIGATION", "reg_2026.html", {"sha256": "a" * 64}),
+        ):
+            with self.subTest(work_type=work_type):
+                parent = runner.submit_task({
+                    "title": "Kaynak ekip çalışması",
+                    "goal": "Belirtilen kaynak için ekip çıktılarını hazırla.",
+                    "work_type": work_type, "role_id": "MGR-01", "read_path": path,
+                })
+                for _ in range(3):
+                    runner.run_once()
+                team = next(run for run in runner.list_runs() if run["task_id"] == parent["task_id"])
+                subject = team["ceo_final_report"]["decision_subject"]
+                producer = next(task for task in subject["tasks"] if task["broker_evidence"])
+                self.assertEqual(producer["work_type"], work_type)
+                self.assertEqual(producer["broker_evidence"], evidence)
 
     def test_research_real_tool_broker_read_and_out_of_scope_denial(self) -> None:
         import json

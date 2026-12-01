@@ -60,6 +60,8 @@ class WorkflowTests(unittest.TestCase):
         envelope = dict(operation='process.launch_consume', result=result,
                         command_receipt=receipt, snapshot={'project_epoch':1})
         audience = {k:t[k] for k in ('controller_id','controller_generation','host_boot_id')}
+        self.launch_envelope = envelope
+        self.launch_audience = audience
         self.codec = TicketCodec(key=b't'*32, issuer_id=uid(), key_id=uid(), key_revision=1)
         self.wire = self.codec.seal_after_commit(envelope=envelope, delivery_id=uid(),
                                                audience=audience, expires_boottime_ns=1_000_000)
@@ -146,7 +148,9 @@ class WorkflowTests(unittest.TestCase):
                 out=dict(evidence_id=test.evidence_id)
             elif 'r58_verification_accept(' in sql:
                 test.events.append('ACCEPT')
-                out=dict(state='ACCEPTED',task_id=h.task,attempt_id=h.attempt,acceptance_id=uid())
+                out=dict(state='ACCEPTED',task_id=h.task,attempt_id=h.attempt,acceptance_id=uid(),
+                         evidence_id=test.evidence_id,seal_digest='e'*64,
+                         head_digest=digest(CANDIDATE),task_revision=2)
             else:
                 return original(cursor,sql,args)
             h.events.append((cursor.c.id,sql,args))
@@ -166,10 +170,89 @@ class WorkflowTests(unittest.TestCase):
         self.subject=workflow.PilotWorkflow(**self.arguments)
         return self.subject.run(**self.request)
 
+    def test_deferred_workflow_returns_evidence_without_acceptance_command(self):
+        from company_os.runtime.supervisor.supervisor_service import office_software_runner
+
+        pilot = workflow.PilotWorkflow(**self.arguments)
+        ports = self.arguments["pilot_ports"]
+        scope = {
+            "tenant_id": str(ports["proposal_signer"].tenant),
+            "project_id": str(ports["worker_auth"]["project_id"]),
+            "task_id": str(ports["worker_auth"]["task_id"]),
+        }
+        runner = office_software_runner(lambda _: (pilot, self.request), require_human_review=True)
+        result = runner(scope)
+        self.assertEqual(result["outcome"], "KERNEL_VERIFICATION_SEALED")
+        self.assertEqual(result["human_acceptance"], "PENDING")
+        self.assertIsNone(result["verification"]["acceptance"])
+        subject = result["acceptance_subject"]
+        self.assertEqual(subject["task_id"], result["pilot"]["task_id"])
+        self.assertEqual(subject["attempt_id"], result["pilot"]["attempt_id"])
+        self.assertEqual(subject["evidence_id"], result["verification"]["evidence_id"])
+        self.assertEqual(subject["expected_task_revision"], self.request["expected_task_revision"])
+        self.assertNotIn("ACCEPT", self.events)
+        self.assertNotIn("defer_acceptance", self.request)
+
     def test_launch_kernel_broker_patch_stop_reconcile_verifier_accept_chain(self):
-        result=self.run_workflow()
+        from company_os.runtime.supervisor.supervisor_service import OfficeWorkflowAdmissions, office_software_runner
+
+        self.subject = workflow.PilotWorkflow(**self.arguments)
+        ports = self.arguments["pilot_ports"]
+        scope = {"tenant_id": str(ports["proposal_signer"].tenant),
+                 "project_id": str(ports["worker_auth"]["project_id"]),
+                 "task_id": str(ports["worker_auth"]["task_id"])}
+        admissions = OfficeWorkflowAdmissions()
+        self.assertFalse(admissions.ready(scope))
+        from company_os.kernel import kernel_adapters
+
+        consume_calls = []
+        reserve_calls = []
+        execute = kernel_adapters.host.execute
+
+        def execute_with_reserved_launch(connection, auth, operation, args, **kwargs):
+            if operation == "process.launch_reserve":
+                reserve_calls.append(args)
+                self.assertFalse(admissions.ready(scope))
+                with self.assertRaisesRegex(Denied, "OFFICE_WORKFLOW_ALREADY_PENDING"):
+                    admissions.reserve_and_publish(scope, self.subject, request, **reservation_options)
+                return {
+                    "result": {"spawned": False, "capability_id": self.tuple["capability_id"], "tuple": self.tuple},
+                    "command_receipt": {"result_ref": self.tuple["capability_id"]},
+                    "launch_tuple_digest": self.launch_envelope["result"]["tuple_digest"],
+                }
+            if operation == "process.launch_consume":
+                consume_calls.append(args)
+                return self.launch_envelope
+            return execute(connection, auth, operation, args, **kwargs)
+
+        request = {key: value for key, value in self.request.items() if key != "wire"}
+        reservation_options = dict(
+            connect=object, reserve_auth=ports["worker_auth"], reserve_args=[scope["task_id"]],
+            consume_auth=ports["worker_auth"], codec=self.codec, audience=self.launch_audience, clock=lambda: 100,
+        )
+        runner = office_software_runner(admissions.take)
+        with patch.object(kernel_adapters.host, "execute", side_effect=execute_with_reserved_launch):
+            admissions.reserve_and_publish(scope, self.subject, request, **reservation_options)
+            self.assertTrue(admissions.ready(scope))
+            self.assertEqual(reserve_calls, [[scope["task_id"]]])
+            self.assertEqual(consume_calls, [])
+            result = runner(scope)
+        self.assertEqual(len(consume_calls), 1)
+        self.assertEqual(consume_calls[0][:2], [
+            self.tuple["capability_id"], self.launch_envelope["result"]["tuple_digest"],
+        ])
+        self.assertFalse(admissions.ready(scope))
+        with self.assertRaisesRegex(Denied, "OFFICE_WORKFLOW_ADMISSION_UNAVAILABLE"):
+            runner(scope)
         self.assertEqual(result['outcome'],'KERNEL_ACCEPTANCE_RECORDED')
         self.assertEqual(result['human_acceptance'],'NOT_CLAIMED')
+        evidence = result['delivery_evidence']
+        self.assertEqual(evidence['scope'], 'KERNEL_TECHNICAL_ACCEPTANCE')
+        self.assertEqual(evidence['record_id'], result['verification']['acceptance']['acceptance_id'])
+        self.assertEqual(evidence['task_id'], result['pilot']['task_id'])
+        self.assertEqual(evidence['attempt_id'], result['pilot']['attempt_id'])
+        self.assertEqual(evidence['evidence_id'], result['verification']['evidence_id'])
+        self.assertEqual(evidence['task_revision'], 2)
         self.assertEqual(self.events,['DELIVERY_LOCK','SPAWN','LAUNCH_OBSERVE','STOP_OBSERVE','RECONCILE','VERIFY','ACCEPT'])
         self.assertEqual((self.h.file_writes,self.h.patch_writes),(1,1))
         self.assertEqual(self.verifier_calls[0]['head_digest'],digest(CANDIDATE))
@@ -183,6 +266,17 @@ class WorkflowTests(unittest.TestCase):
         with self.assertRaises(Denied):self.run_workflow()
         self.assertEqual(self.events,[])
         self.assertEqual(self.h.file_writes,0)
+
+    def test_office_binding_rejects_another_task_before_dispatch(self):
+        from company_os.runtime.supervisor.supervisor_service import office_software_runner
+
+        subject = workflow.PilotWorkflow(**self.arguments)
+        ports = self.arguments["pilot_ports"]
+        runner = office_software_runner(lambda scope: (subject, self.request))
+        with self.assertRaisesRegex(Denied, "WORKFLOW_OFFICE_TASK_SCOPE_MISMATCH"):
+            runner({"tenant_id": str(ports["proposal_signer"].tenant),
+                    "project_id": str(ports["worker_auth"]["project_id"]), "task_id": uid()})
+        self.assertEqual(self.events, [])
 
     def test_foreign_launch_measurement_stops_before_engine_or_file_effect(self):
         self.foreign=True

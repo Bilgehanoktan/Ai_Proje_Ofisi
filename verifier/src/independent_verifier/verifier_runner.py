@@ -224,7 +224,10 @@ class IndependentVerificationPipeline:
         build_digest: str,
         acceptance_criteria_digest: str,
         oracle_report: dict,
+        defer_acceptance: bool = False,
     ) -> dict:
+        if type(defer_acceptance) is not bool:
+            raise Denied("EXACT_ACCEPTANCE_MODE_REQUIRED")
         if (
             type(oracle_report) is not dict
             or oracle_report.get("execution_class") == "SOURCE_TEST"
@@ -368,9 +371,31 @@ class IndependentVerificationPipeline:
             ],
         )["result"]
         evidence_id = prov_res["evidence_id"]
-        accept_res = host.execute(
+        sealed = dict(
+            verification_attestation_id=v_id,
+            verification_id=verification_id,
+            seal_digest=seal_digest,
+            evidence_attestation_id=ev_att_id,
+            evidence_id=evidence_id,
+        )
+        if defer_acceptance:
+            return {**sealed, "acceptance": None}
+        return {
+            **sealed,
+            "acceptance": self.accept_sealed(
+                auth=self.human_auth, task_id=task_id, attempt_id=attempt_id, fence=fence,
+                expected_task_revision=expected_task_revision, evidence_id=evidence_id,
+            ),
+        }
+
+    def accept_sealed(
+        self, *, auth: dict, task_id: str, attempt_id: str, fence: int,
+        expected_task_revision: int, evidence_id: str,
+    ) -> dict:
+        """Request Kernel acceptance under the supplied, current actor authority."""
+        return host.execute(
             self.connect(),
-            self.human_auth,
+            auth,
             "verification.accept",
             [
                 str(task_id),
@@ -382,11 +407,3 @@ class IndependentVerificationPipeline:
                 str(uuid4()),
             ],
         )["result"]
-        return dict(
-            verification_attestation_id=v_id,
-            verification_id=verification_id,
-            seal_digest=seal_digest,
-            evidence_attestation_id=ev_att_id,
-            evidence_id=evidence_id,
-            acceptance=accept_res,
-        )

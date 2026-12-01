@@ -121,6 +121,24 @@ class AgentInstanceRegistryTests(unittest.TestCase):
         self.assertEqual(items[0]["state"], AgentState.STALE.value)
         self.assertIsNone(items[0]["active_task_id"])
 
+        # Idle agents remain IDLE (not STALE) even after quiet periods
+        idle_agent = reg.register_agent(
+            tenant_id=TENANT_A,
+            project_id=PROJECT_A,
+            role_id="QA-01",
+            display_name="QA #1",
+            worker_principal="worker-qa-01",
+        )
+        clock.now = 300.0
+        items_after = reg.list_authorized(
+            tenant_id=TENANT_A,
+            project_id=PROJECT_A,
+            allowed_tenant_id=TENANT_A,
+            allowed_project_ids=frozenset({PROJECT_A}),
+        )
+        by_id = {x["agent_instance_id"]: x for x in items_after}
+        self.assertEqual(by_id[idle_agent["agent_instance_id"]]["state"], AgentState.IDLE.value)
+
     def test_http_agent_instances_enforces_scope_and_runner_lifecycle(self):
         reg = AgentInstanceRegistry()
         a1 = reg.register_agent(

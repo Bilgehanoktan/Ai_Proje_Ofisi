@@ -1,5 +1,29 @@
 # Sıradaki işler
 
+## 2026-11-29 — Kat 01 şirket işletim hedefi devri
+
+**Kanonik kabul bekleme sonucu:** PilotWorkflow isteğe bağlı olarak sadece bağımsız doğrulama mühürlemesine kadar ilerliyor. Dönen kabul konusu tenant, proje, görev, deneme, fence, beklenen revizyon ve kanıt bağlarını taşıyor. Sentetik test bu yolda kabul komutunun çağrılmadığını doğruladı. Bu sonucu ofis kuyruğuna bağlama ve canlı yetkili kabul açık.
+
+**Ayrı teknik kabul çağrısı:** Bağımsız doğrulayıcı, mühür ve kanıt kaydını teknik kabulü çağırmadan oluşturabiliyor. Sonraki çağrı güncel insan yetkisini, görev denemesini, fence değerini, revizyonu ve kanıt kimliğini Kernel'e iletiyor. Sentetik test kabul yazımının ancak ikinci çağrıda yapıldığını doğruladı. Ofis bağlantısı ve insan incelemesi boyunca denemenin geçerlilik koşulları açık.
+
+**Teslim inceleme listesi:** Onaylar paneli sistemden gelen sürümlü CEO ekip raporlarını listeliyor. Her satır ilgili görevi açıyor ve üretim makbuzu eksikse gösteriyor. Liste bağlantı kaybında temizleniyor. İnsan kararını yazan Kernel işlemi açık.
+
+**Teslim revizyonu:** Kanonik workflow, kabul kaydındaki kanıt kimliğini, mühür özetini, çıktı head özetini ve görev revizyonunu karşılaştırıyor. Ofis aynı revizyonu teslim konusuna taşıyor. Sentetik test farklı revizyonu reddetti. İnsan kararını bu revizyona bağlayan yazım henüz açık.
+
+**Canlı servis kontrolü:** Yerel WSL'de mevcut Autonomous Worker Daemon çalışıyor. İlgili systemd taramasında ayrı supervisor veya verifier servisi görünmedi. Bu tarama systemd dışındaki süreçleri kapsamaz. Ofis alt çubuğu SOFTWARE için yerel yürütmeyi ve yapılandırılmış kanonik adaptörü ayrı adlandırıyor. Yapılandırma etiketi canlı kabulü göstermez.
+
+**Kabul kaydı bağlantısı:** Ofis teknik makbuz bağlantısı görev, deneme ve kayıt kimliklerini sorgu formuna taşıyor. Kullanıcı geçerli oturumla sorguyu kendisi gönderiyor. Sentetik tarayıcı testi geçti. Canlı workflow girişi bu kontrolde TRUSTED_SUPERVISOR_INPUTS_REQUIRED döndürdü ve veritabanı bağlantısı açmadı.
+
+**Özet doğrulaması:** Başlatma özeti artık rezervasyon sorgusunun içinde, PostgreSQL JSONB değeri Python'a çevrilmeden hesaplanıyor. Salt okunur PostgreSQL deneyi, sayısal ölçeğin özeti değiştirdiğini doğruladı. Canlı görev rezervasyonu yapılmadı.
+
+**Başlatma bağı güncellemesi:** Supervisor kaynak kodu artık Kernel rezervasyonunu çalıştırıp commit yanıtındaki kapsamı denetleyebiliyor. Consume işleminin beklediği özeti PostgreSQL JSONB biçiminden hesaplıyor ve görevi hazır hâle getiriyor. Sentetik test reserve, özet sorgusu ve tek seferlik consume yolundan geçti. Canlı yetkili supervisor bileşimi ve insan kararı açık.
+
+- **Uygulandı:** CEO alt görevleri aynı Kernel planına bağlanıyor. QA, üretim görevinin kabulünü bekliyor, çıktıdan bir alıntıyı inceliyor ve kaynak görev ile SHA-256 bağını gösteriyor. Ofis ağacında alt görev ayrıntısına klavyeyle geçilebiliyor. Belirsiz yazım sonucu 409 olarak gösteriliyor.
+- **PostgreSQL kanıtı:** Geçici kümede 088 → 089 yükseltmesi, görev bağımlılığı, tekrar isteğinin aynı QA görevini döndürmesi ve soğuk restart sonrası ofis köprüsü geri okuması geçti. Mevcut değerlendirme kümesine 089 uygulanmadı.
+- **Supervisor ve teslim:** Kanonik makbuz kapsamı denetleniyor. Supervisor önceden ayrılmış başlatma kaydını yayımlayabiliyor. Bilet ofis görevi alındığında üretiliyor. Son koşulan ofis ve iş akışı testleri 48/48 geçti. Supervisor ve Kernel sınırlarında sentetik girdiler kullanıldı. CEO raporunda insan kararına konu olacak sürümlü teslim özeti var.
+- **Bir sonraki uygulama:** Gerçek supervisor bileşiminde yetkili görev hazırlama, claim ve launch reserve zincirini tamamla. Launch consume için Kernel'in sakladığı tuple özeti gerekli. İncelenen reserve yanıtı tuple veriyor ancak tuple_digest döndürmüyor. Bu bağ çözüldükten sonra canlı ofis formundan teknik makbuza kadar doğrula ve insan kararını yetkili Kernel işlemiyle kaydet.
+- **Kapsam:** RESEARCH, SPREADSHEET, OBLIGATION, şirket operasyonu ve üretim/SaaS bağımlılıkları [uygulama planında](../docs/implementation-plan/PLAN.md) açık olarak izleniyor.
+
 23 Kasım [kabul kaydı](G0_INSAN_ONAYI_KONTROL_LISTESI_20261123.md) G0 insan onayını ve MGT-01 için 13/13 kabulü; 24–25 Kasım canlı doğrulamaları ise 330/330 birim/güvenlik testini, `verify_layout.py` PASS sonucunu, uzak GitHub Actions Linux CI hattının (`.github/workflows/ci.yml`, `ubuntu-latest` Python `3.14`) tüm adımlarda yeşil (`conclusion: success`) geçtiğini, temiz `001–088` kurulumunda saat politikası (`clock.policy.activate`), host bağlama, saat dönemi + 2 saat örneği, teknik oturum, proje izinleri ve native `workspace.current_head` makbuz zincirini (`verify_087_migration_pg.py`: `clean_001_088_clock_and_workspace_grants=true`), Edge tarayıcı otomasyonunda (`check_office_task_browser.py`) gerçek `Broker` (`workspace.read`), OpenXML `.xlsx` (`SPREADSHEET`) ve `OBLIGATION` belge adaptörü makbuz doğrulamasını, `Broker` + `Kernel` (`effect_scope`) üzerinden çok dosyalı atomik yama ve kapsam dışı reddini, 4 eşzamanlı `AutonomousWorkerDaemon` (`480` görev, `120×4`, `0` hata) + kalıcı JSONL disk jurnalinden soğuk restart sonrası 8 eşzamanlı SSE istemcisiyle `Last-Event-ID` kurtarma soak testini (`scripts/verification/probe_office_durability.py`), en az yetkili `aipof_research_readback` servisiyle görev/proje/deneme kapsamlı native Kernel DB `workspace.read` makbuz geri okumasını, en az yetkili `aipof_catalog_087` servisi üzerinde çoklu tenant katalog yük testini (`10×20=200` izole PG ve `5×20=100` canlı PG, `0` sızıntı), izole PostgreSQL 18.6 üzerinde `001–087` kalıcı kurulumu + `087 → 088` yükseltmesi ve soğuk restart readback'ini, iki ayrı tarayıcı oturumuyla `088` proje ayrımını (`200` vs `403 AGENT_INSTANCE_SCOPE_DENIED`) ve canlı Ollama (`qwen2.5-coder:3b`) üzerinde `EXP-01` baz/pilot rol kartı karşılaştırmasını (`3/3 ACCEPTED`) belgeliyor.
 
 1. Harici bir uzak üretim Linux sunucusuna dağıtım yapılacaksa onaylı hedef SSH host takma adını (`--remote-ssh-host`) ve izinli harici HTTPS domain listesini (`--allowed-https-domains`) tanımlayıp `docs/operations/PRODUCTION_RUNBOOK.md` adımlarını hedef üretim sunucusunda uygula.
@@ -7,3 +31,7 @@
 3. MOD-001–MOD-016 ve PH-00–PH-06 durumunu `progress/ILERLEME_TABLOSU.json` üzerinden kanıtıyla izle.
 
 GUNCEL/DOGRULA.py içindeki eski hedef-mimari-v1 5-doküman hash uyuşmazlığı 2026-11-26 tarihinde kök neden kanıtıyla hedefli güncellenerek kapatıldı (`GUNCEL/DOGRULA.py` PASS: 4640/4640 dosya, 438 passed / 2 skipped / 0 fail): [BAKIM_GUNCEL_DOGRULA_HASH_20261126.md](BAKIM_GUNCEL_DOGRULA_HASH_20261126.md).
+
+Mühürlü SOFTWARE sonucu ofiste WAITING_HUMAN olarak görünür. Kanıt kimliği, revizyon ve mühür özeti Onaylar listesine aktarılır. Geçerli mühür ve uyuşmayan kanıt için ofis/worker dahil 62 hedefli test geçti. Canlı supervisor çalıştırması, tarayıcı kabulü ve insan kararı işlemi açık.
+
+Supervisor admissions ile başlatılan ofis, SOFTWARE akışını mühürden sonra insan kararına bırakacak şekilde bağlandı. Supervisor adaptörü ve verifier yolu testte birlikte çalıştı. 69 hedefli test geçti. Yetkili Kernel karar komutunun ekrana bağlanması ve canlı supervisor koşusu açık.

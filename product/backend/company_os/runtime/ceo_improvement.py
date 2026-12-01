@@ -393,11 +393,17 @@ class CeoContinuousImprovementEngine:
                     self._rotation_index += 1
                     dedup = f"proactive:{track['track_id']}:{self._rotation_index}"
                     pid = f"kaizen-{uuid4().hex[:10]}"
+                    telemetry_note = (
+                        f"\n\nGüncel Şirket Telemetrisi: toplam_koşu={total_runs}, "
+                        f"kabul={accepted_runs}, hata_red={failed_runs}, "
+                        f"bekleyen_hafıza_terfisi={pending_promotions}, "
+                        f"bütçe_kullanımı=%{spent_pct:.1f}."
+                    )
                     spec = {
                         "title": track["title"],
                         "work_type": track["work_type"],
                         "role_id": track["role_id"],
-                        "goal": track["goal"],
+                        "goal": track["goal"] + telemetry_note,
                         "acceptance_criteria": list(track["acceptance_criteria"]),
                     }
                     prop = CeoImprovementProposal(

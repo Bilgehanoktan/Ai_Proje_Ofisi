@@ -850,7 +850,8 @@ code {
   line-height: 1.35;
 }
 
-.run-status {
+.run-status,
+.run-tree-status {
   padding: 3px 9px;
   border-radius: 999px;
   background: var(--surface-muted);
@@ -859,17 +860,20 @@ code {
   font-weight: 650;
 }
 
-[data-state="RUNNING"] .run-status {
+[data-state="RUNNING"] > .run-card-head .run-status,
+.run-tree-node[data-state="RUNNING"] .run-tree-status {
   background: var(--accent-soft);
   color: var(--accent-ink);
 }
 
-[data-state="ACCEPTED"] .run-status {
+[data-state="ACCEPTED"] > .run-card-head .run-status,
+.run-tree-node[data-state="ACCEPTED"] .run-tree-status {
   background: #e2f2e8;
   color: #235c40;
 }
 
-:is([data-state="ERROR"], [data-state="REJECTED"]) .run-status {
+:is([data-state="ERROR"], [data-state="REJECTED"]) > .run-card-head .run-status,
+.run-tree-node:is([data-state="ERROR"], [data-state="REJECTED"]) .run-tree-status {
   background: #fce8e4;
   color: #873630;
 }

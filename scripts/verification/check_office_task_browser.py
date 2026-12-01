@@ -21,7 +21,7 @@ sys.path[:0] = [str(ROOT / "product/backend"), str(ROOT / "contracts/source/pyth
 from company_os.api.http.app import make_wsgi_app  # noqa: E402
 from company_os.broker.tool_broker import Broker  # noqa: E402
 from company_os.engine.ollama_adapter import OllamaGenerationResult  # noqa: E402
-from company_os.runtime.live_task_runner import LiveOfficeTaskRunner  # noqa: E402
+from company_os.runtime.live_task_runner import LiveOfficeTaskRunner, OfficeTaskCommitUnconfirmed  # noqa: E402
 from packages.contracts.execution import EngineBinding, ToolRequest  # noqa: E402
 
 
@@ -95,20 +95,34 @@ def main():
     ]
 
     lease_end = 0
+    linked_team_id = None
+    unconfirmed_title = "Makbuzu doğrulanamayan görev"
+    unconfirmed_attempts = []
+
+    def submit(payload, token):
+        if payload.get("title") == unconfirmed_title:
+            unconfirmed_attempts.append(payload["title"])
+            raise OfficeTaskCommitUnconfirmed()
+        return runner.submit_task(payload, bearer_token=token)
 
     def snapshot():
         return {
             **connection,
             "command_enabled": True,
             "ollama": {"available": True},
-            "office_runs": runner.list_runs(),
+            "office_runs": [
+                {**run, "agent_instance_id": "test-orchestrator"}
+                if run["task_id"] == linked_team_id else run
+                for run in runner.list_runs()
+            ],
+            "worker_runner": runner.status_summary(),
             "agent_instances": [dict(a, lease_remaining_ms=int((lease_end - monotonic()) * 1000))
                                 for a in agents],
         }
 
     app = make_wsgi_app(
         live_snapshot_provider=snapshot,
-        office_task_submitter=lambda payload, token: runner.submit_task(payload, bearer_token=token),
+        office_task_submitter=submit,
         office_tasks_provider=runner.list_runs,
     )
     with make_server("127.0.0.1", 0, app) as server:
@@ -141,6 +155,7 @@ def main():
                         "(canvas) => canvas.getContext('2d').getImageData(1, 1, 1, 1).data[0] < 40"
                     )
                     expect(page.locator("#mode-badge")).to_have_text("Yerel ofis · UNVERIFIED")
+                    expect(page.locator("#office-footer-right")).to_contain_text("SOFTWARE: Yerel yürütme ve çıktı kontrolü")
                     expect(page.locator("#stat-roles")).to_have_text("Veri yok")
                     form_bounds = page.locator("#office-task-form").bounding_box()
                     results_bounds = page.locator(".task-results").bounding_box()
@@ -355,7 +370,8 @@ def main():
                     expect(ceo_card.locator(".run-status")).to_have_text("Kabul edildi", timeout=12000)
                     ceo_card.locator("summary").click()
                     expect(ceo_card.locator(".run-ceo-report")).to_be_visible(timeout=12000)
-                    expect(ceo_card.locator(".run-ceo-report")).to_contain_text("CEO (MGR-01) Nihai Özet Raporu")
+                    expect(ceo_card.locator(".run-ceo-report")).to_contain_text("CEO (MGR-01) Yönetici Karar Raporu")
+                    expect(ceo_card.locator(".run-ceo-report")).to_contain_text("İNSAN KARARI BEKLENİYOR")
                     assert len(runner.list_runs()) == 9
                     expect(page.locator(".scene-agent")).to_have_count(2)
                     phaser_floor = page.locator('.phaser-floor[data-ready="true"] canvas')
@@ -422,13 +438,72 @@ def main():
                     connection.update(mode="LOCAL_OFFICE_ONLY", connected=True)
                     expect(page.locator("#mode-badge")).to_have_text("Yerel ofis · UNVERIFIED")
                     expect(page.locator("#office-task-submit")).to_be_enabled()
+                    team = runner.submit_task({
+                        "title": "Tarayıcı ekip planı",
+                        "goal": "Üretim ve kalite kontrol görevlerini koordine et.",
+                        "work_type": "SOFTWARE",
+                        "role_id": "MGR-01",
+                    })
+                    team_card = page.locator(f'.run-card[data-task-id="{team["task_id"]}"]')
+                    qa_button = team_card.get_by_role("button", name="Kalite Kontrol", exact=False)
+                    expect(qa_button).to_be_visible(timeout=12000)
+                    expect(team_card.locator(".run-tree")).to_contain_text("Önkoşul:")
+                    qa_button.press("Enter")
+                    qa_card = page.locator(".run-card").filter(has=page.get_by_role(
+                        "heading", name="Kalite Kontrol", exact=False,
+                    ))
+                    expect(qa_card.locator("details[data-task-id]")).to_have_js_property("open", True)
+                    expect(qa_card.locator(".run-meta").first).to_contain_text("QA inceleme girdisi:")
+                    expect(qa_card.locator(".run-meta").first).to_contain_text("SHA-256")
+                    team_card.get_by_role("button", name="Önkoşulu aç:", exact=False).press("Enter")
+                    producer = next(run for run in runner.list_runs() if (
+                        run["parent_task_id"] == team["task_id"] and run["role_id"] == "EXP-01"
+                    ))
+                    producer_card = page.locator(f'.run-card[data-task-id="{producer["task_id"]}"]')
+                    expect(producer_card.locator("details")).to_have_js_property("open", True)
+                    expect(producer_card.locator("summary")).to_be_focused()
+                    linked_team_id = team["task_id"]
+                    agents.append({
+                        "agent_instance_id": "test-orchestrator", "role_id": "MGR-01",
+                        "display_name": "Test Orchestrator", "state": "RUNNING", "revision": 1,
+                        "worker_principal": "test-manager", "active_task_id": linked_team_id,
+                        "active_attempt_id": "test-manager-attempt", "active_task_title": "Tarayıcı ekip planı",
+                    })
+                    lease_end = monotonic() + 60
+                    page.evaluate(await_refresh)
+                    page.locator('[data-scene-agent-id="test-orchestrator"]').press("Enter")
+                    page.get_by_role("button", name="Planı ve ekip görevlerini aç").press("Enter")
+                    expect(team_card.locator("details[data-task-id]")).to_have_js_property("open", True)
+                    expect(team_card.locator("details[data-task-id] > summary")).to_be_focused()
+                    page.locator("#tab-approvals").click()
+                    reviews = page.locator("#delivery-reviews")
+                    review = reviews.get_by_role("button", name="Tarayıcı ekip planı", exact=True)
+                    expect(review).to_be_visible()
+                    expect(review.locator("..")).to_contain_text("Kernel makbuzu eksik")
+                    review.press("Enter")
+                    expect(team_card.locator("details[data-task-id] > summary")).to_be_focused()
+                    page.locator("#office-task-work-type").select_option("SOFTWARE")
+                    page.locator("#office-task-read-path").fill("")
+                    page.locator("#office-task-title").fill(unconfirmed_title)
+                    goal = "Belirsiz kayıt sonucunda form girdilerini koru."
+                    page.locator("#office-task-goal").fill(goal)
+                    with page.expect_response(lambda response: (
+                        response.url.endswith("/api/office-tasks") and response.request.method == "POST"
+                    )) as response:
+                        page.locator("#office-task-submit").click()
+                    assert response.value.status == 409
+                    expect(page.locator("#office-task-feedback")).to_contain_text("Görev kaydedilmiş olabilir")
+                    expect(page.locator("#office-task-submit")).to_be_enabled()
+                    expect(page.locator("#office-task-title")).to_have_value(unconfirmed_title)
+                    expect(page.locator("#office-task-goal")).to_have_value(goal)
+                    assert unconfirmed_attempts == [unconfirmed_title]
                 finally:
                     browser.close()
         finally:
             runner.stop()
             server.shutdown()
             thread.join(timeout=2)
-    print("PASS: three synthetic tasks and unconfigured RESEARCH reader rejected before queueing")
+    print("PASS: office tools, delegation navigation, and unconfirmed commit form handling")
 
 
 if __name__ == "__main__":

@@ -222,7 +222,7 @@ export function createOfficeCanvas(canvasEl, hotspotsEl, { onSelectRole, onSelec
           .toLocaleUpperCase('tr-TR');
         const name = document.createElement('span');
         name.className = 'scene-agent-name';
-        name.textContent = `${badge.sym} ${agent.display_name}${agent.state === 'RUNNING' ? ' · Çalışıyor' : agent.state === 'STALE' ? ' · STALE' : ''}`;
+        name.textContent = `${badge.sym} ${agent.display_name}${agent.state === 'RUNNING' ? ' · Çalışıyor' : agent.state === 'STALE' ? ' · Güncel değil' : ''}`;
         button.title = `${agent.display_name} (${agent.role_id}) — ${badge.text}`;
         button.append(avatar, name);
         button.addEventListener('click', () => onSelectAgent(agent.agent_instance_id));

@@ -39,7 +39,7 @@ def main():
         page.get_by_role('tab',name='Ajanlar',exact=True).click()
         page.locator('#role-list button').filter(has_text='Research').click()
         assert page.locator('#role-title').inner_text()=='Research'
-        page.get_by_role('link',name='Görevler',exact=True).click()
+        page.locator('a[href="/tasks"]').click()
         report['existing_office_navigation_and_script']='PASS'
         page.route('**/api/connection', lambda route: route.fulfill(json={
             'configured': True, 'execution_verified': False,
@@ -124,6 +124,31 @@ def main():
         assert page.locator('#record-title').inner_text()=='<img src=x onerror=alert(1)>'
         assert page.locator('#record img').count()==0
         report['mock_record_plain_language_and_escaped_text']='PASS'
+        page.unroute('**/api/details')
+        attempt_id = '00000000-0000-4000-8000-000000000003'
+        digest = 'a' * 64
+
+        def technical_acceptance(route):
+            request = route.request.post_data_json
+            assert request['resource'] == 'acceptance_decisions'
+            assert request['attempt_id'] == attempt_id and request['expected_digest'] == digest
+            route.fulfill(json={'semantics': 'AUTHORIZED_FACT_NOT_CURRENT_STATE',
+                                'result': {'record': {'attempt_id': attempt_id}}})
+
+        page.route('**/api/details', technical_acceptance)
+        page.evaluate(
+            """(attempt) => { location.hash = 'technical-acceptance?task=00000000-0000-4000-8000-000000000001'
+                + '&record=00000000-0000-4000-8000-000000000002&attempt=' + attempt; }""",
+            attempt_id,
+        )
+        expect(page.locator('#resource')).to_have_value('acceptance_decisions')
+        expect(page.locator('#record-attempt-id')).to_have_value(attempt_id)
+        expect(page.locator('#record')).to_be_hidden()
+        page.locator('#session').fill('fixture-session-not-a-real-secret')
+        page.locator('#record-expected-digest').fill(digest)
+        page.get_by_role('button',name='Kaydı getir').click()
+        expect(page.locator('#record-state')).to_have_text('Kernel teknik kabul kaydı')
+        report['technical_acceptance_attempt_and_digest_binding']='PASS'
         # Real UI, explicit HTTP doubles: no model/DB acceptance claimed.
         for operation, path in [('plans.create','/api/plans'), ('tasks.create','/api/tasks')]:
             page.route('**'+path, accepted)

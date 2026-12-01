@@ -1,4 +1,69 @@
 
+## 2026-11-29 — Kat 01 şirket işletim planı
+
+İlk teslim, mevcut SOFTWARE örneğinde insan hedefinden ekip planına, doğrulanmış çıktıya ve insan kararına kadar aynı işi ofisten takip etmektir. SaaS arayüzü menü, grafik ve yönetim ekranları için tasarım girdisidir. Tam kapsam MOD-001–MOD-016 ve PH-00–PH-06 üzerinden izlenir.
+
+| Sıra | İş paketi | Kabul ölçütü |
+| --- | --- | --- |
+| 1 | SOFTWARE akışını ofis girişi, Kernel, çalışma denemesi, çıktı ve rapor boyunca izle. Normal, kısmi delegasyon ve restart durumlarını kaydet. | Hedef, plan, görev ve kanıt sahipleri ile açık bağlantılar kaynak ve test üzerinden belirlenir. |
+| 2 | CEO delegasyonunu tek sürümlü Kernel planına bağla. Mevcut görev komutları, bağımlılıklar, claim ve lease kullanılır. | Tekrar istek görev çoğaltmaz. Önkoşulu eksik görev bekler. Başarısız atama görünür. Plan ve görev ilişkileri restart sonrası okunur. |
+| 3 | Canlı görünümü proje kapsamlı snapshot ve SSE ile birleştir. Rol, ajan örneği ve çalışma denemesini ayır. | Sahne, liste ve tam ekran aynı işi gösterir. Bağlantı kaybı, lease bitimi ve yetki değişiminde güncellik doğru yansır. |
+| 4 | Kat 01'i işletim ekranına dönüştür. Briefing, Orchestrator, Engineer, Research ve QA odalarını gerçek iş bağlamına bağla. | Oda, görev grafiği ve listeden aynı iş açılır. Klavye ve dar ekran üzerinden hedef, engel, teslim ve karar görülebilir. |
+| 5 | Karar Kutusu ve CEO raporunu sürümlü çıktıya ve bağımsız doğrulama makbuzuna bağla. | QA, doğrulama ve insan kabulü ayrı okunur. Eski veya eksik kanıtla işlem ilerlemez. Düzeltme geçmişi korunur. |
+| 6 | İlk ekibi yerel Kernel, worker, Broker ve bağımsız Verifier ile doğrula. | Normal akış, çift gönderim, claim yarışı, iptal, restart, oturum ayrımı ve tarayıcı davranışı kanıtlanır. İnsan kabulü ayrı kaydedilir. |
+| 7 | RESEARCH, SPREADSHEET ve OBLIGATION akışlarını, katalog, hafıza ve bütçe kayıtlarıyla genişlet. | Her iş türünün çıktısı, doğrulaması ve hata davranışı ayrı kabul edilir. Kat genişlemesi somut ekip ve iş ihtiyacına dayanır. |
+| 8 | Üretim hazırlığını paralel izle. Ticari kayıt ve self-service SaaS aşamalarını şirket işletimi kanıtına bağla. | Onaylı hedefte kurulum, izolasyon, restore ve yük sınanır. Teklif, müşteri kabulü, fatura ve tahsilat ayrı kayıtlardır. |
+
+### İlk uygulama bulgusu
+
+Yerel ofis submit yolu her çağrıda ayrı Objective, Plan ve Task oluşturuyor. CEO runner alt işleri aynı submit yoluna veriyor, üst görev bağını yerel kayda sonradan ekliyor. Mevcut Kernel görev komutu plan ve bağımlılık kimliği alıyor. Sonraki adım, aynı sürümlü plan altında görev oluşturma ve yürütme için geçerli komut yetkisi, tekrar anahtarı, bağımlılık ve restart readback zincirini doğrulamak.
+
+İlk kod diliminde atanamayan roller ofis durumuna ve arşivlenen koşu verisine eklendi. Kısmi atama bulunan CEO raporu insan incelemesi istiyor. Regresyon senaryosu QA ataması reddedildiğinde tek kabul edilmiş uzman işinin 1/2 olarak raporlanmasını denetliyor.
+
+İkinci kod diliminde kayıtlı Kernel üst görevinin kapsamı ve planı yerel köprüde okunuyor. Alt görev aynı plana yetkili görev komutu üzerinden ve üst görev, aşama, rol bağından türetilen tekrar anahtarıyla ekleniyor. Ofis plan kimliğini makbuzdan gösteriyor.
+
+QA görevi için üretim görevi önkoşulu eklendi. Yerel köprü, önkoşulun aynı projeye ve plana ait olmasını denetleyip Kernel görev komutuna geçiriyor. Ofis runner üretim kabul edilene kadar QA'yı bekletiyor. Delegasyon görünümü önkoşulu gösteriyor. Sentetik adaptör testi bekleme ve kabul sonrası claim davranışını, disk snapshot testi ilişkilerin tekrar okunmasını kapsıyor. Canlı PostgreSQL komutu ve arşivden iş yürütmenin sürdürülmesi açık.
+
+Delegasyon ağacında alt görev, klavyeyle veya tıklamayla açılabiliyor. Seçim görev ayrıntısını açıp odağı özet başlığına taşıyor. Yerel Edge senaryosu sentetik ekip görevinde önkoşul görünümünü ve Enter ile QA ayrıntısına geçişi doğruladı.
+
+Temiz 001–088 PostgreSQL kurulumu için `scripts/verification/office_plan_native_probe.sql` eklendi. Deneme sentetik oturumla gerçek Kernel komutlarını kullanıyor ve aynı plan, bağımlılık, tekrar ve tablodan geri okuma koşullarını sınamayı hedefliyor. İlk koşum `objectives.create` sırasında `permission denied for table operation_permissions` ile durdu. 015'teki proje RLS politikaları bu tabloya başvuruyor. Mevcut değerlendirme kümesinde salt okunur `has_table_privilege` sorgusu, iç komut rolünün tabloyu okuyabildiğini doğruladı. Temiz kurulumla değerlendirme kümesi arasındaki farkın en dar yetkiyle giderilmesi ve plan denemesinin tekrar koşulması açık. Görev ve tekrar kontrollerine henüz ulaşılmadı.
+
+089 adayı iç komut rolünün kayıt defteri okumasını dört sütun ve üç kurucu işlem satırıyla sınırlandırıyor. Devreden çıkarılmış R53 denetleyicisini çağıran eski politikaları kaldırıyor ve R54 korumalarını kullanıyor. Temiz 001–089 geçici PostgreSQL denemesinde üretim ve QA aynı plana yazıldı, bağımlılık tablodan okundu ve aynı QA isteği aynı görev kimliğini döndürdü. Rollback ve kapanış doğrulandı. Ofis köprüsü üzerinden kalıcı kümede uçtan uca yürütme ve yükseltme doğrulaması açık.
+
+088→089 kalıcı yükseltmesi ayrı geçici PostgreSQL kümesinde geçti. Üretim ve QA görevleri ile aynı plan ve bağımlılık kimlikleri commit sonrası ve soğuk restart sonrasında aynı kaldı. Test, uygulamanın kullandığı zorunlu komut makbuzu kapanışını da çalıştırdı. Ofis köprüsünün canlı uçtan uca koşusu açık.
+
+Ofis köprüsü başarılı görev makbuzunu döndürmeden önce PostgreSQL'de aynı tenant ve proje kapsamında hedefi, planı ve bağımlılık listesini geri okuyor. Bu kayıtlar beklenen değerlerle uyuşmazsa yerel yürütmeye geçilmiyor ve başarılı makbuz gösterilmiyor.
+
+Yazım sonrası geri okuma doğrulanamazsa ofis API'si 409 döndürüyor ve form görevin kaydedilmiş olabileceğini bildiriyor. Form yeniden gönderilmeden önce kayıtların kontrol edilmesini istiyor.
+
+WSL zaman aşımı ve Kernel'in belirsiz commit sonucunda ofis aynı 409 akışını kullanıyor. Zaman aşımı regresyonu köprünün yalnız bir kez çağrıldığını denetliyor.
+
+QA incelemesi artık kabul edilmiş üretim çıktısının sınırlı metnini girdi olarak alıyor. QA sonucu, üretim görev kimliğini ve tam çıktının SHA-256 özetini taşıyor. Bu bağ, bağımsız doğrulayıcı makbuzundan ayrı inceleme kaydıdır. Üretim çıktısının QA'ya ulaştığı sentetik runner testinde denetlendi. Disk arşivindeki kesintiye uğramış görevler otomatik yeniden başlatılmıyor.
+
+CEO ekip raporu, ekip kontrolleri geçtiğinde İNSAN KARARI BEKLENİYOR durumunu gösteriyor. Bu yüzey gerçek insan kararını oluşturmuyor. QA görev ayrıntısı üretim çıktısının görev kimliği ve SHA-256 özetini gösteriyor.
+
+İnsan teslim incelemesi için CEO raporuna plan, görev sonuçları, çıktı özetleri ve atanamayan rolleri bağlayan sürümlü karar konusu eklendi. Kanonik JSON özeti değişen teslimi ayırt eder. Kernel verification.accept teknik kabul işlemidir. Gerçek insan kararının bu konuya yetkili ayrı komutla bağlanması açık.
+
+Varsayılan ofis kontrolü çıktı yapısı ve özet tutarlılığını sınar. Ofis bunu yerel çıktı kontrolü olarak gösteriyor. Teslim konusu her görevin kanıt kapsamını içeriyor ve mevcut rapor bağımsız Kernel doğrulamasını UNCONFIRMED olarak işaretliyor. Kernel makbuzunun ofis çıktısına bağlanması insan kararı öncesinde açık.
+
+Ofisteki Ajan Detayı kayıtları ajan örneği kimliğiyle eşliyor. Kabul sekmesi yetkili görev kayıt ekranını açıyor. Ekran teknik kabul için görev, kayıt ve deneme numarasını, varsa beklenen kayıt özetini gönderiyor. Sentetik HTTP tarayıcı testi doğru istek bağını doğruladı.
+
+Kanonik PilotWorkflow, teknik kabulden sonra görev, deneme, kabul kaydı, doğrulama çalışması, kanıt, build ve çıktı head özetini delivery_evidence alanında döndürüyor. Kimliği eksik kabul sonucu doğrulanmış sayılmıyor. Ofis yerel metin çıktısının farklı olduğu durumda bu kanıt başka göreve aktarılamaz. Ofis işini kanonik yürütmeye bağlamak açık.
+
+Ofis runner, kayıtlı SOFTWARE üretim görevini yapılandırılmış kanonik yürütme adaptörüne aktarabiliyor. Dönen makbuzu tenant, proje ve görev üzerinden eşleştirip raporla bağlıyor. Bu adaptör normal CLI başlatmasında yapılandırılmadığından canlı supervisor bağlantısı ve insan kararı hâlâ açık. Sentetik adaptör testi yerel modele geri düşmeden makbuzun görev kartına taşındığını doğruladı.
+
+Ofis köprüsüyle aynı Python geri okuma yordamı 088→089 yükseltmesi sonrasında yeniden başlatılan geçici PostgreSQL kümesinde çalıştırıldı. Görev, hedef, plan ve bağımlılık eşleşti. Yanlış proje kapsamı kayıt döndürmedi. Canlı supervisor dispatch ve insan kararı açık.
+
+Ofis–supervisor adaptörü yürütme isteğini supervisor tarafından sağlanan kayıtlı işten alıyor. PilotWorkflow tenant, proje ve görev bağını dispatch öncesi karşılaştırıyor. Sentetik workflow testinde eşleşen görev bütün teknik akışı tamamladı ve farklı görev süreç başlatılmadan reddedildi. Canlı resolver yapılandırması ve insan kararı açık.
+
+Ofis başlatıcısı aynı süreçteki yetkili supervisor bileşiminin sağladığı görev kayıtlarını tüketebiliyor. Kayıt tenant, proje ve görev anahtarıyla bir kez alınır. Tekrar isteği yeni süreç başlatmaz. Bu aktarım geçici bellektedir ve Kernel kabulü/görev yetkisi oluşturmaz. Canlı supervisor'ın üretim görevi için kaydı oluşturup yayımlaması açık.
+
+Supervisor ile yapılandırılan ofiste üretim işi, aynı tenant/proje/görev için yürütme kaydı yayımlanana kadar kuyrukta bekliyor. Diğer işler kuyruğu kullanabiliyor. Ofis kartı bekleme nedenini gösteriyor. Sentetik test, kayıt yokken işin alınmadığını ve hazır olduğunda çalıştırıldığını doğruladı.
+
+Supervisor, Kernel'de ayrılmış başlatmayı ofise yayımlayabiliyor. Ofis görevi alınana kadar başlatma bileti üretilmiyor. Claim anında mevcut Kernel tüketim komutu ve kapsam kontrolünden sonra kısa ömürlü bilet üretiliyor. Sentetik Kernel sınırı testinde tüketim ve dispatch bir kez çalıştı. Canlı kayıt sağlayıcısının kurulumu ve insan kararı açık.
+
+---
+
 ## 2026-11-09 — Kullanıcı düzeltmesi: tam mimari uygulama kapsamı
 
 Canonical workspace: E:\Projeler\Ai_Proje_Ofisi

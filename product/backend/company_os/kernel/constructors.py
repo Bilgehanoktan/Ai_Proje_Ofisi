@@ -14,6 +14,22 @@ from typing import Any
 from company_os.kernel import command_host
 
 
+def read_office_task_binding(connection, *, tenant_id: str, project_id: str, task_id: str):
+    """Read the committed task and its plan, objective and dependency bindings."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """SELECT t.plan_id::text, p.objective_id::text,
+                      ARRAY(SELECT d.depends_on_task_id::text FROM company.task_dependencies d
+                            WHERE (d.tenant_id, d.project_id, d.task_id) = (t.tenant_id, t.project_id, t.id)
+                            ORDER BY d.depends_on_task_id)
+               FROM company.tasks t JOIN company.plans p
+                 ON (p.tenant_id, p.project_id, p.id) = (t.tenant_id, t.project_id, t.plan_id)
+               WHERE (t.tenant_id, t.project_id, t.id) = (%s::uuid, %s::uuid, %s::uuid)""",
+            (tenant_id, project_id, task_id),
+        )
+        return cursor.fetchone()
+
+
 def create_objective(
     host: Any,
     auth: dict[str, Any],

@@ -290,8 +290,14 @@ class AgentInstanceRegistry:
             for rec in self._agents.values():
                 if rec.tenant_id != tid or rec.project_id != pid:
                     continue
-                is_stale = (now_mono - rec.last_seen_monotonic) > self._stale_after
+                elapsed_s = max(0.0, now_mono - rec.last_seen_monotonic)
+                is_stale = rec.state == AgentState.RUNNING and elapsed_s > self._stale_after
                 effective = AgentState.STALE.value if is_stale else rec.state.value
-                out.append(rec.to_dict(effective_state=effective))
+                d = rec.to_dict(effective_state=effective)
+                if effective == AgentState.RUNNING.value:
+                    d["lease_remaining_ms"] = max(1, int(round((self._stale_after - elapsed_s) * 1000)))
+                else:
+                    d["lease_remaining_ms"] = None
+                out.append(d)
         out.sort(key=lambda item: (item["role_id"], item["display_name"], item["agent_instance_id"]))
         return out

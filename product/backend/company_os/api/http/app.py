@@ -21,7 +21,7 @@ from company_os.runtime.ceo_improvement import (
     CeoContinuousImprovementEngine,
     CeoImprovementValidationError,
 )
-from company_os.runtime.live_task_runner import OfficeTaskValidationError
+from company_os.runtime.live_task_runner import OfficeTaskCommitUnconfirmed, OfficeTaskValidationError
 from company_os.workflows.templates import TEMPLATES
 
 FRONTEND_DIR = Path(__file__).resolve().parents[4] / "frontend"
@@ -264,6 +264,8 @@ def make_wsgi_app(
     detail_readback_provider=None,
     ceo_improvement_provider=None,
     ceo_improvement_handler=None,
+    ceo_reports_provider=None,
+    ceo_report_reader=None,
 ):
     """Returns a WSGI application serving read-only views, SSE stream, MOD-012..014 APIs,
     and optional loopback-checked office task, memory promotion, and external effect handlers."""
@@ -374,6 +376,10 @@ def make_wsgi_app(
             bearer = auth_header[7:].strip() if auth_header.startswith("Bearer ") else None
             try:
                 created = office_task_submitter(payload, bearer)
+            except OfficeTaskCommitUnconfirmed:
+                return _json_response(
+                    start_response, {"error": "OFFICE_TASK_COMMIT_UNCONFIRMED"}, status="409 Conflict"
+                )
             except OfficeTaskValidationError as exc:
                 return _json_response(
                     start_response, {"error": str(exc)}, status="400 Bad Request"
@@ -546,6 +552,35 @@ def make_wsgi_app(
             )
             return [content]
 
+        if path == "/api/ceo-reports":
+            qs = parse_qs(environ.get("QUERY_STRING", ""))
+            req_file = (qs.get("file") or [""])[0].strip()
+            if req_file:
+                if ceo_report_reader is None:
+                    start_response("404 Not Found", [("Content-Type", "text/plain; charset=utf-8")])
+                    return [b"CEO report archive not configured"]
+                try:
+                    md_text = ceo_report_reader(req_file)
+                except ValueError:
+                    start_response("400 Bad Request", [("Content-Type", "text/plain; charset=utf-8")])
+                    return [b"Invalid report filename"]
+                except FileNotFoundError:
+                    start_response("404 Not Found", [("Content-Type", "text/plain; charset=utf-8")])
+                    return [b"Report not found"]
+                raw_md = md_text.encode("utf-8")
+                start_response(
+                    "200 OK",
+                    [
+                        ("Content-Type", "text/markdown; charset=utf-8"),
+                        ("Content-Disposition", f'attachment; filename="{req_file}"'),
+                        ("Content-Length", str(len(raw_md))),
+                        ("Cache-Control", "no-store"),
+                    ],
+                )
+                return [raw_md]
+            reports = ceo_reports_provider() if ceo_reports_provider is not None else []
+            return _json_response(start_response, {"reports": list(reports)})
+
         if path == "/api/office-architecture":
             from company_os.projections.office_layout import build_office_architecture_payload
 
@@ -625,7 +660,12 @@ def make_wsgi_app(
             return _json_response(start_response, payload)
 
         if path == "/api/verifier-calibration":
+            import sys
             from dataclasses import asdict
+
+            verifier_src = str(Path(__file__).resolve().parents[5] / "verifier" / "src")
+            if verifier_src not in sys.path:
+                sys.path.insert(0, verifier_src)
             from independent_verifier.calibration import VerifierCalibrationProfile
 
             profile = VerifierCalibrationProfile()

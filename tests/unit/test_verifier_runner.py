@@ -264,9 +264,16 @@ class VerifierRunnerTests(unittest.TestCase):
             pipe.seal_and_accept(**arguments)
         self.assertEqual(self.calls, [])
         arguments['oracle_report'] = runtime_fixture
-        out = pipe.seal_and_accept(**arguments)
+        out = pipe.seal_and_accept(**arguments, defer_acceptance=True)
+        self.assertIsNone(out["acceptance"])
+        self.assertFalse(any('r58_verification_accept' in sql for sql, _ in self.calls))
+        acceptance = pipe.accept_sealed(
+            auth=pipe.human_auth, task_id=arguments["task_id"], attempt_id=arguments["attempt_id"],
+            fence=arguments["fence"], expected_task_revision=arguments["expected_task_revision"],
+            evidence_id=out["evidence_id"],
+        )
         self.assertEqual(expected_calls[-1]['patch_id'], self.patch_id)
-        self.assertEqual(out['acceptance']['state'], 'ACCEPTED')
+        self.assertEqual(acceptance['state'], 'ACCEPTED')
         sql_list = [s for s, _ in self.calls]
         self.assertTrue(any('r58_verification_final_seal' in s for s in sql_list))
         self.assertTrue(any('r58_evidence_provenance' in s for s in sql_list))

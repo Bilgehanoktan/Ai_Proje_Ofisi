@@ -47,6 +47,22 @@ class C:
  def rollback(self):self.calls.append(('ROLLBACK',()))
  def close(self):self.closed=True
 class HostTests(unittest.TestCase):
+ def test_launch_reserve_reads_digest_from_native_jsonb_before_commit(self):
+  class ReserveCursor(Cursor):
+   def fetchone(self):
+    if 'r58_launch_reserve(' in self.c.last:
+     return (dict(command_id='c',state='SUCCEEDED',result_payload={'tuple':{'lease':1}}), 'a'*64)
+    return super().fetchone()
+  class ReserveConnection(C):
+   def cursor(self):return ReserveCursor(self)
+  c=ReserveConnection()
+  result=host.execute(c,AUTH,'process.launch_reserve',[None]*6)
+  self.assertEqual(result['launch_tuple_digest'],'a'*64)
+  self.assertEqual(result['result'],{'tuple':{'lease':1}})
+  reservation_sql=[sql for sql,_ in c.calls if 'r58_launch_reserve(' in sql]
+  self.assertEqual(len(reservation_sql),1)
+  self.assertIn("(native->'result_payload'->'tuple')::text",reservation_sql[0])
+  self.assertIn(('COMMIT',()),c.calls)
  def test_all_command_timeouts_precede_context_entry(self):
   c=C();host.execute(c,AUTH,'e0.setup_mandate_consume',['i','corr'])
   enter=next(i for i,(s,a) in enumerate(c.calls) if 'r54_context_enter' in s)

@@ -17,7 +17,13 @@ import webbrowser
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
-from wsgiref.simple_server import make_server
+from socketserver import ThreadingMixIn
+from wsgiref.simple_server import WSGIServer, make_server
+
+
+class ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
+    daemon_threads = True
+    allow_reuse_address = True
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [
@@ -46,10 +52,12 @@ from company_os.engine.ollama_adapter import (  # noqa: E402
 from company_os.projections.sse_stream import OfficeEventReplay, ProjectionEvent  # noqa: E402
 from company_os.runtime.agent_instances import AgentInstanceRecord, AgentInstanceRegistry  # noqa: E402
 from company_os.runtime.ceo_improvement import CeoContinuousImprovementEngine  # noqa: E402
+from company_os.runtime.deliverables_store import OfficeDeliverablesStore  # noqa: E402
 from company_os.runtime.live_task_runner import (  # noqa: E402
     ENGINEER_PILOT_PROMPT,
     ENGINEER_PILOT_VERSION,
     LiveOfficeTaskRunner,
+    OfficeTaskCommitUnconfirmed,
     OfficeTaskRecord,
 )
 from company_os.workflows.templates import TEMPLATES, WorkType  # noqa: E402
@@ -188,92 +196,398 @@ data['services'] = {'postgres_55490': 'ready', 'worker_daemon': w_state, 'backup
 print(json.dumps(data))
 """
 
-WSL_KERNEL_SUBMIT_PY = """
-import json, os, sys
+_WSL_KERNEL_SUBMIT_LOCK = threading.Lock()
+
+WSL_KERNEL_SUBMIT_PY = r"""
+import hashlib, json, os, sys
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid5
+
+import psycopg
 
 payload = json.loads(sys.stdin.read())
-token = payload['bearer_token']
+token = (payload.get('bearer_token') or '').strip()
+auto_owner_session = bool(payload.get('auto_owner_session', False))
 profile_path = payload['profile_path']
 profile_sha = payload['profile_sha256']
 task_spec = payload['task']
 
 root = Path('/mnt/e/Projeler/Ai_Proje_Ofisi')
 sys.path[:0] = [str(root / 'product/backend'), str(root / 'contracts/source/python')]
-os.environ.setdefault('PGSERVICEFILE', '/var/lib/ai-proje-ofisi-local/live-flow-20261120/pg_service.conf')
+custody_dir = Path('/var/lib/ai-proje-ofisi-local/live-flow-20261120')
+secrets_path = custody_dir / 'secrets.json'
+sock = '/var/lib/ai-proje-ofisi-local/socket'
+os.environ.setdefault('PGSERVICEFILE', str(custody_dir / 'pg_service.conf'))
 
 from company_os.api.http.kernel_binding import load_binding, make_connector
 from company_os.api.http.task_http import create_project_backend
+from company_os.bootstrap.clock_provisioning import persist_clock_sample, register_clock_epoch
+from company_os.kernel.command_host import UnknownCommitOutcome
+from company_os.kernel.constructors import read_office_task_binding
+from company_os.kernel.owner_auth import issue_committed_owner_auth_v1
+
+def _save_secrets_atomic(data: dict) -> None:
+    tmp = custody_dir / 'secrets.json.tmp'
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as fh:
+        json.dump(data, fh, indent=2)
+    os.replace(tmp, secrets_path)
 
 profile = load_binding(profile_path, expected_sha256=profile_sha)
-connect = make_connector(profile)
-backend = create_project_backend(
-    connect=connect,
-    project_id=profile['project_id'],
-    grant_ids=profile['grant_ids'],
-    emission_timeout=profile['emission_timeout'],
-)
+project_id = profile['project_id']
 
-# Read current project revision cleanly before creating plan
-with connect() as conn:
-    with conn.cursor() as cur:
-        cur.execute('SELECT revision FROM company.projects WHERE id = %s::uuid', (profile['project_id'],))
-        row = cur.fetchone()
-        if not row:
+adm = psycopg.connect(host=sock, port=55490, dbname='ai_proje_ofisi', user='aipof-dbtest')
+try:
+    with adm.cursor() as cur:
+        cur.execute(
+            'SELECT tenant_id::text, host_registration_id::text, host_registration_revision, instance_generation '
+            'FROM company.projects WHERE id = %s::uuid',
+            (project_id,),
+        )
+        prow = cur.fetchone()
+        if not prow:
             raise RuntimeError('PROJECT_NOT_FOUND')
-        expected_rev = int(row[0])
+        tenant_id, host_id, host_rev, host_gen = prow[0], prow[1], int(prow[2]), int(prow[3])
 
-obj_req_id = str(uuid4())
-_, obj_env = backend.prepare(
-    token,
-    '/api/objectives',
-    {
-        'request_id': obj_req_id,
-        'goal': task_spec['goal'],
-        'constraints': [f"work_type={task_spec['work_type']}"],
-        'expected_outputs': [f"role={task_spec['role_id']} verified output"],
-    },
-)
-obj_id = obj_env['command_receipt']['result_ref']
+        cur.execute(
+            'SELECT policy, policy_digest, human_id::text '
+            'FROM company_private.r57_clock_policy_receipts WHERE tenant_id = %s::uuid LIMIT 1',
+            (tenant_id,),
+        )
+        pol_row = cur.fetchone()
+        if not pol_row:
+            raise RuntimeError('CLOCK_POLICY_NOT_FOUND')
+        policy_obj, policy_digest, human_id = pol_row[0], pol_row[1], pol_row[2]
 
-plan_req_id = str(uuid4())
-_, plan_env = backend.prepare(
-    token,
-    '/api/plans',
-    {
-        'request_id': plan_req_id,
+        secrets = json.loads(secrets_path.read_text(encoding='utf-8'))
+        clock_issuer_id = secrets['clock_issuer_id']
+
+        cur.execute('SELECT company_private.r55_cp_clock_observe_local()')
+        obs = cur.fetchone()[0]
+        boot_id = obs['host_boot_id']
+
+        epoch_valid = False
+        if secrets.get('host_boot_id') == boot_id and secrets.get('clock_epoch_id') and secrets.get('clock_key_id'):
+            cur.execute(
+                "SELECT 1 FROM company.clock_epochs e "
+                "JOIN company.signer_enrollments s ON s.tenant_id = e.tenant_id "
+                "WHERE e.tenant_id = %s::uuid AND e.epoch_id = %s::uuid "
+                "  AND e.invalidated_at IS NULL AND e.host_boot_id = %s::uuid "
+                "  AND s.issuer_id = %s::uuid AND s.key_id = %s::uuid "
+                "  AND s.enrollment_revision = %s AND s.purpose = %s "
+                "  AND s.revoked_at IS NULL AND s.valid_until > clock_timestamp() + interval '5 minutes'",
+                (
+                    tenant_id,
+                    secrets['clock_epoch_id'],
+                    boot_id,
+                    clock_issuer_id,
+                    secrets['clock_key_id'],
+                    int(secrets.get('clock_enrollment_revision') or 0),
+                    'CLOCK_OBSERVATION',
+                ),
+            )
+            epoch_valid = cur.fetchone() is not None
+
+        if not epoch_valid:
+            cur.execute(
+                'UPDATE company.clock_epochs SET invalidated_at = clock_timestamp() '
+                'WHERE tenant_id = %s::uuid AND invalidated_at IS NULL',
+                (tenant_id,),
+            )
+            cur.execute(
+                'SELECT COALESCE(MAX(enrollment_revision), 0) + 1 FROM company.signer_enrollments '
+                'WHERE tenant_id = %s::uuid AND issuer_id = %s::uuid AND purpose = %s',
+                (tenant_id, clock_issuer_id, 'CLOCK_OBSERVATION'),
+            )
+            next_clock_rev = int(cur.fetchone()[0])
+            clock_secret = os.urandom(32)
+            clock_key_id = str(uuid4())
+            clock_epoch_id = str(uuid4())
+            cur.execute(
+                "INSERT INTO company.signer_enrollments "
+                "(tenant_id, issuer_id, key_id, purpose, profile_id, secret_ref, key_fingerprint, "
+                " enrollment_revision, valid_from, valid_until, approved_by, r55_project_id, "
+                " r55_host_id, r55_host_revision, r55_host_generation, r55_host_boot_id) "
+                "VALUES (%s::uuid, %s::uuid, %s::uuid, 'CLOCK_OBSERVATION', 'R55_CLOCK_V1_RAW_JSON', "
+                " 'local-custody', encode(sha256(%s), 'hex'), %s, "
+                " clock_timestamp() - interval '1 minute', clock_timestamp() + interval '30 days', "
+                " %s::uuid, %s::uuid, %s::uuid, %s, %s, %s::uuid)",
+                (
+                    tenant_id,
+                    clock_issuer_id,
+                    clock_key_id,
+                    clock_secret,
+                    next_clock_rev,
+                    human_id,
+                    project_id,
+                    host_id,
+                    host_rev,
+                    host_gen,
+                    boot_id,
+                ),
+            )
+            cur.execute(
+                "SELECT company_private.r55_cp_clock_observe_local(), "
+                "(clock_timestamp() - interval '1 millisecond')::text, "
+                "(clock_timestamp() + interval '1 millisecond')::text"
+            )
+            obs2, lo_iso, hi_iso = cur.fetchone()
+            tick = int(obs2['boottime_after_ns'])
+            cur.execute('SET LOCAL SESSION AUTHORIZATION company_clock_runtime_r55')
+            register_clock_epoch(
+                cur,
+                tenant_id=tenant_id,
+                project_id=project_id,
+                epoch_id=clock_epoch_id,
+                issuer_id=clock_issuer_id,
+                key_id=clock_key_id,
+                revision=next_clock_rev,
+                secret=clock_secret,
+                host_id=host_id,
+                host_revision=host_rev,
+                host_generation=host_gen,
+                host_boot_id=obs2['host_boot_id'],
+                policy=policy_obj,
+                policy_digest=policy_digest,
+                current_boottime_ns=tick,
+                valid_until_boottime_ns=tick + 55_000_000_000,
+                utc_lower_bound=lo_iso,
+                utc_upper_bound=hi_iso,
+            )
+            cur.execute('RESET SESSION AUTHORIZATION')
+            adm.commit()
+            secrets['host_boot_id'] = obs2['host_boot_id']
+            secrets['clock_key_id'] = clock_key_id
+            secrets['clock_enrollment_revision'] = next_clock_rev
+            secrets['clock_secret_hex'] = clock_secret.hex()
+            secrets['clock_epoch_id'] = clock_epoch_id
+            _save_secrets_atomic(secrets)
+        else:
+            adm.commit()
+
+    with adm.cursor() as cur:
+        cur.execute(
+            'SELECT COALESCE(MAX(r55_source_sequence), 0) + 1 FROM company.clock_samples WHERE epoch_id = %s::uuid',
+            (secrets['clock_epoch_id'],),
+        )
+        next_seq = int(cur.fetchone()[0])
+    samples_needed = 2 if next_seq == 1 else 1
+    for offset in range(samples_needed):
+        with adm.cursor() as cur:
+            cur.execute(
+                "SELECT company_private.r55_cp_clock_observe_local(), "
+                "clock_timestamp()::text, "
+                "(clock_timestamp() - interval '1 millisecond')::text, "
+                "(clock_timestamp() + interval '1 millisecond')::text"
+            )
+            obs3, sampled_iso, lo_iso, hi_iso = cur.fetchone()
+            tick = int(obs3['boottime_after_ns'])
+            cur.execute('SET LOCAL SESSION AUTHORIZATION company_clock_runtime_r55')
+            persist_clock_sample(
+                cur,
+                tenant_id=tenant_id,
+                project_id=project_id,
+                epoch_id=secrets['clock_epoch_id'],
+                sample_id=str(uuid4()),
+                issuer_id=clock_issuer_id,
+                key_id=secrets['clock_key_id'],
+                revision=int(secrets['clock_enrollment_revision']),
+                secret=bytes.fromhex(secrets['clock_secret_hex']),
+                host_id=host_id,
+                host_revision=host_rev,
+                host_generation=host_gen,
+                host_boot_id=obs3['host_boot_id'],
+                source_sequence=next_seq + offset,
+                sample_boottime_ns=tick,
+                current_boottime_ns=tick,
+                valid_until_boottime_ns=tick + 55_000_000_000,
+                sampled_at=sampled_iso,
+                utc_lower_bound=lo_iso,
+                utc_upper_bound=hi_iso,
+                sample_uncertainty_ms=2,
+                source_sync_state=obs3['source_sync_state'],
+            )
+            cur.execute('RESET SESSION AUTHORIZATION')
+        adm.commit()
+
+    if auto_owner_session:
+        panel_grant_ids = list(profile['grant_ids'].values())
+        with adm.cursor() as cur:
+            cur.execute(
+                "UPDATE company.project_grants "
+                "SET revision = revision + 1, "
+                "    valid_from = clock_timestamp() - interval '1 minute', "
+                "    valid_until = clock_timestamp() + interval '30 days' "
+                "WHERE tenant_id = %s::uuid AND project_id = %s::uuid AND principal_id = %s::uuid "
+                "  AND grant_id = ANY(%s::uuid[]) AND revoked_at IS NULL "
+                "  AND permission <> 'e0.setup_mandate_consume' "
+                "  AND valid_until <= clock_timestamp() + interval '5 minutes'",
+                (tenant_id, project_id, human_id, panel_grant_ids),
+            )
+        adm.commit()
+
+    if not token:
+        if not auto_owner_session:
+            raise PermissionError('OWNER_SESSION_TOKEN_REQUIRED')
+        cached_tok = (secrets.get('active_owner_token') or '').strip()
+        cached_sid = (secrets.get('active_session_id') or '').strip()
+        session_ok = False
+        if len(cached_tok) >= 32 and cached_sid:
+            tok_hash = hashlib.sha256(cached_tok.encode('utf-8')).hexdigest()
+            with adm.cursor() as cur:
+                cur.execute(
+                    "SELECT 1 FROM company.sessions "
+                    "WHERE tenant_id = %s::uuid AND id = %s::uuid AND token_hash = %s "
+                    "  AND revoked_at IS NULL AND expires_at > clock_timestamp() + interval '90 seconds'",
+                    (tenant_id, cached_sid, tok_hash),
+                )
+                session_ok = cur.fetchone() is not None
+            adm.commit()
+        if session_ok:
+            token = cached_tok
+        else:
+            fresh_tok = os.urandom(32).hex()
+            issued = issue_committed_owner_auth_v1(
+                lambda: psycopg.connect(host=sock, port=55490, dbname='ai_proje_ofisi', user='aipof_owner_auth'),
+                installation_id='00000000-0000-4000-8000-000000000001',
+                tenant_id=tenant_id,
+                project_id=project_id,
+                human_id=human_id,
+                action='ISSUE_SESSION',
+                key_id=secrets['owner_key_id'],
+                enrollment_revision=int(secrets['owner_enrollment_revision']),
+                signing_key=bytes.fromhex(secrets['owner_signing_key_hex']),
+                expected_login='aipof_owner_auth',
+                token=fresh_tok,
+                ttl_seconds=900,
+            )
+            secrets['active_owner_token'] = fresh_tok
+            secrets['active_session_id'] = issued['session_id']
+            _save_secrets_atomic(secrets)
+            token = fresh_tok
+
+    connect = make_connector(profile)
+    backend = create_project_backend(
+        connect=connect,
+        project_id=project_id,
+        grant_ids=profile['grant_ids'],
+        emission_timeout=profile['emission_timeout'],
+    )
+
+    raw_role = str(task_spec['role_id']).strip().upper()
+    kernel_role_map = {
+        'QA-01': 'EXP-03',
+        'CODE-REVIEWER-01': 'EXP-01',
+        'SEC-QA-AUDITOR-01': 'EXP-03',
+        'TECH-WRITER-01': 'EXP-02',
+    }
+    kernel_role_id = kernel_role_map.get(raw_role, raw_role)
+
+    delegation_parent = task_spec.get('delegation_parent_task_id')
+    dependency = task_spec.get('delegation_depends_on_task_id')
+    if delegation_parent:
+        with adm.cursor() as cur:
+            cur.execute(
+                'SELECT t.plan_id, p.objective_id FROM company.tasks t '
+                'JOIN company.plans p ON (p.tenant_id, p.project_id, p.id) = '
+                '(t.tenant_id, t.project_id, t.plan_id) '
+                'WHERE t.tenant_id = %s::uuid AND t.project_id = %s::uuid AND t.id = %s::uuid',
+                (tenant_id, project_id, delegation_parent),
+            )
+            parent = cur.fetchone()
+            if parent is not None and dependency:
+                cur.execute(
+                    'SELECT 1 FROM company.tasks '
+                    'WHERE tenant_id = %s::uuid AND project_id = %s::uuid '
+                    'AND plan_id = %s::uuid AND id = %s::uuid',
+                    (tenant_id, project_id, parent[0], dependency),
+                )
+                if cur.fetchone() is None:
+                    raise PermissionError('CEO_DELEGATION_DEPENDENCY_UNAVAILABLE')
+        adm.commit()
+        if parent is None:
+            raise PermissionError('CEO_DELEGATION_PARENT_UNAVAILABLE')
+        plan_id, obj_id = map(str, parent)
+        if plan_id != task_spec.get('delegation_plan_id'):
+            raise PermissionError('CEO_DELEGATION_PLAN_BINDING_MISMATCH')
+        stage = 'revision' if task_spec['title'].startswith('[CEO→REVİZYON]') else 'initial'
+        task_req_id = str(uuid5(UUID(delegation_parent), f'office:{stage}:{raw_role}'))
+    else:
+        obj_req_id = str(uuid4())
+        _, obj_env = backend.prepare(
+            token,
+            '/api/objectives',
+            {
+                'request_id': obj_req_id,
+                'goal': task_spec['goal'],
+                'constraints': [f"work_type={task_spec['work_type']}", f"requested_role={raw_role}"],
+                'expected_outputs': [f"role={raw_role} verified output"],
+            },
+        )
+        obj_id = obj_env['command_receipt']['result_ref']
+
+        with adm.cursor() as cur:
+            cur.execute(
+                'SELECT revision FROM company.projects WHERE tenant_id = %s::uuid AND id = %s::uuid',
+                (tenant_id, project_id),
+            )
+            expected_rev = int(cur.fetchone()[0])
+        adm.commit()
+
+        plan_req_id = str(uuid4())
+        _, plan_env = backend.prepare(
+            token,
+            '/api/plans',
+            {
+                'request_id': plan_req_id,
+                'objective_id': obj_id,
+                'expected_revision': expected_rev,
+                'assumptions': ['local_ollama_free_default'],
+                'acceptance_criteria': task_spec['acceptance_criteria'],
+            },
+        )
+        plan_id = plan_env['command_receipt']['result_ref']
+
+        task_req_id = str(uuid4())
+    _, task_env = backend.prepare(
+        token,
+        '/api/tasks',
+        {
+            'request_id': task_req_id,
+            'plan_id': plan_id,
+            'title': task_spec['title'],
+            'role_id': kernel_role_id,
+            'acceptance_criteria': task_spec['acceptance_criteria'],
+            'depends_on': [dependency] if dependency else [],
+        },
+    )
+    task_id = task_env['command_receipt']['result_ref']
+
+    try:
+        task_readback = read_office_task_binding(
+            adm, tenant_id=tenant_id, project_id=project_id, task_id=task_id,
+        )
+        adm.commit()
+        expected_dependencies = [dependency] if dependency else []
+        if task_readback != (plan_id, obj_id, expected_dependencies):
+            raise RuntimeError('OFFICE_TASK_RECEIPT_READBACK_MISMATCH')
+    except Exception:
+        sys.exit(75)
+
+    print(json.dumps({
+        'persisted': True,
+        'mode': 'KERNEL_AUTHENTICATED_POSTGRES',
         'objective_id': obj_id,
-        'expected_revision': expected_rev,
-        'assumptions': ['local_ollama_free_default'],
-        'acceptance_criteria': task_spec['acceptance_criteria'],
-    },
-)
-plan_id = plan_env['command_receipt']['result_ref']
-
-task_req_id = str(uuid4())
-_, task_env = backend.prepare(
-    token,
-    '/api/tasks',
-    {
-        'request_id': task_req_id,
         'plan_id': plan_id,
-        'title': task_spec['title'],
-        'role_id': task_spec['role_id'],
-        'acceptance_criteria': task_spec['acceptance_criteria'],
-        'depends_on': [],
-    },
-)
-task_id = task_env['command_receipt']['result_ref']
-
-print(json.dumps({
-    'persisted': True,
-    'mode': 'KERNEL_AUTHENTICATED_POSTGRES',
-    'objective_id': obj_id,
-    'plan_id': plan_id,
-    'task_id': task_id,
-    'command_id': task_env['command_receipt']['command_id'],
-}))
+        'task_id': task_id,
+        'depends_on': task_readback[2],
+        'kernel_role_id': kernel_role_id,
+        'command_id': task_env['command_receipt']['command_id'],
+    }))
+except UnknownCommitOutcome:
+    sys.exit(75)
+finally:
+    adm.close()
 """
 
 WSL_PERSIST_VALIDATION_PY = """
@@ -591,6 +905,8 @@ def parse_allowed_https_domains(raw: str | None) -> frozenset[str]:
             or item.endswith(".")
             or ".." in item
             or "." not in item
+            or not all(ch.isascii() and (ch.isalnum() or ch in ".-") for ch in item)
+            or any(label.startswith("-") or label.endswith("-") for label in item.split("."))
         ):
             raise ValueError(f"INVALID_ALLOWED_HTTPS_DOMAIN:{part.strip()}")
         domains.add(item)
@@ -603,9 +919,13 @@ def build_remote_production_preflight(
 ) -> dict[str, object]:
     """Validate approved remote SSH host alias and HTTPS allowlist and emit PRODUCTION_RUNBOOK.md step plan."""
     alias = str(ssh_host_alias or "").strip()
-    if not alias or any(ch.isspace() for ch in alias) or alias.startswith("-"):
+    if not alias or not alias[0].isalnum() or not all(
+        ch.isascii() and (ch.isalnum() or ch in "._-") for ch in alias
+    ):
         raise ValueError("INVALID_SSH_HOST_ALIAS")
     domain_csv = ",".join(sorted(allowed_https_domains))
+    if parse_allowed_https_domains(domain_csv) != allowed_https_domains:
+        raise ValueError("INVALID_HTTPS_DOMAIN_LIST")
     return {
         "ssh_host_alias": alias,
         "allowed_https_domains": sorted(allowed_https_domains),
@@ -613,7 +933,7 @@ def build_remote_production_preflight(
         "steps": [
             {
                 "step": 1,
-                "title": "001..088 PostgreSQL 18.6 kurulum ve yükseltme doğrulaması",
+                "title": "001..089 PostgreSQL 18.6 geçici küme kurulum ve yükseltme doğrulaması",
                 "remote_command": f"ssh {alias} 'cd /opt/aipof && PYTHONPATH=. python3 -B scripts/verification/verify_087_migration_pg.py'",
             },
             {
@@ -627,7 +947,7 @@ def build_remote_production_preflight(
             },
             {
                 "step": 3,
-                "title": "087 rol/beceri kartları ve yerel Ollama model profillerinin tohumlanması",
+                "title": "Yerel Ollama ve ofis servis hazırlığını kontrol et",
                 "remote_command": (
                     f"ssh {alias} 'cd /opt/aipof && python3 -B scripts/operations/start_office_local.py "
                     f"--skip-wsl --check-only --allowed-https-domains=\"{domain_csv}\"'"
@@ -704,42 +1024,67 @@ def _persist_submission_via_wsl_kernel(
     *,
     require_session_token: bool,
 ) -> dict:
-    """Persist Objective->Plan->Task via canonical Kernel when a Bearer session token is supplied."""
-    if not bearer_token:
-        if require_session_token:
-            raise PermissionError("OWNER_SESSION_TOKEN_REQUIRED")
+    """Persist Objective->Plan->Task via canonical 086 Owner Session + Kernel."""
+    if not bearer_token and require_session_token:
+        raise PermissionError("OWNER_SESSION_TOKEN_REQUIRED")
+    if sys.platform != "win32" or not DEFAULT_KERNEL_PROFILE.is_file():
+        if bearer_token or require_session_token:
+            raise PermissionError("KERNEL_BINDING_PROFILE_UNAVAILABLE")
         return {
             "persisted": False,
             "mode": "LOCAL_WORKER_WITHOUT_KERNEL_SESSION",
-            "note": "Oturum anahtari girilmedi; gorev yerel AutonomousWorkerDaemon + Ollama ile calistirildi.",
+            "note": "Kernel baglama profili bulunamadi; gorev yerel iscide calistirildi.",
         }
-    if sys.platform != "win32" or not DEFAULT_KERNEL_PROFILE.is_file():
-        raise PermissionError("KERNEL_BINDING_PROFILE_UNAVAILABLE")
 
     profile_sha = hashlib.sha256(DEFAULT_KERNEL_PROFILE.read_bytes()).hexdigest()
     wsl_profile_path = "/mnt/e/Projeler/Ai_Proje_Ofisi/.runtime/trials/live-flow-20261120/http_kernel_profile.json"
     wire = json.dumps(
         {
-            "bearer_token": bearer_token,
+            "bearer_token": bearer_token or "",
+            "auto_owner_session": not bool(require_session_token),
             "profile_path": wsl_profile_path,
             "profile_sha256": profile_sha,
             "task": task_spec,
         },
         ensure_ascii=False,
     )
-    res = subprocess.run(
-        ["wsl", "-d", distro, "-u", "aipof-dbtest", "--", "python3", "-c", WSL_KERNEL_SUBMIT_PY],
-        input=wire,
-        capture_output=True,
-        text=True,
-        timeout=25,
-    )
+    with _WSL_KERNEL_SUBMIT_LOCK:
+        try:
+            res = subprocess.run(
+                [
+                    "wsl",
+                    "-d",
+                    distro,
+                    "-u",
+                    "root",
+                    "--",
+                    "/usr/sbin/runuser",
+                    "-u",
+                    "aipof-dbtest",
+                    "--",
+                    "python3",
+                    "-c",
+                    WSL_KERNEL_SUBMIT_PY,
+                ],
+                input=wire,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+        except subprocess.TimeoutExpired:
+            raise OfficeTaskCommitUnconfirmed() from None
+    if res.returncode == 75:
+        raise OfficeTaskCommitUnconfirmed()
     if res.returncode != 0:
         raise PermissionError("KERNEL_SESSION_OR_AUTHORITY_REJECTED")
     lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip().startswith("{")]
-    if not lines:
-        raise PermissionError("KERNEL_RESPONSE_INVALID")
-    return json.loads(lines[-1])
+    try:
+        receipt = json.loads(lines[-1])
+    except (IndexError, json.JSONDecodeError):
+        raise OfficeTaskCommitUnconfirmed() from None
+    if not isinstance(receipt, dict):
+        raise OfficeTaskCommitUnconfirmed()
+    return receipt
 
 
 def _persist_validation_to_wsl_pg087(distro: str, record: OfficeTaskRecord) -> None:
@@ -880,13 +1225,21 @@ def dispatch_external_effect_action(
     raise ValueError("UNSUPPORTED_EXTERNAL_EFFECT_ACTION")
 
 
-def main() -> int:
+def main(*, canonical_software_runner=None, supervisor_admissions=None) -> int:
+    if supervisor_admissions is not None:
+        if canonical_software_runner is not None:
+            raise ValueError("OFFICE_SOFTWARE_EXECUTION_BINDING_CONFLICT")
+        from company_os.runtime.supervisor.supervisor_service import office_software_runner
+
+        canonical_software_runner = office_software_runner(
+            supervisor_admissions.take, require_human_review=True,
+        )
     parser = argparse.ArgumentParser(description="AI Proje Ofisi tek tikla baslatici.")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--wsl-distro", default="Ubuntu-E")
     parser.add_argument("--ollama-url", default=DEFAULT_OLLAMA_BASE_URL)
-    parser.add_argument("--ollama-model", default=DEFAULT_OLLAMA_MODEL)
+    parser.add_argument("--ollama-model", default="")
     parser.add_argument("--skip-wsl", action="store_true", help="WSL PG/systemd kontrolunu atla")
     parser.add_argument("--skip-ollama", action="store_true", help="Yerel Ollama otomatik baslatmayi atla")
     parser.add_argument(
@@ -939,16 +1292,21 @@ def main() -> int:
             print(f"      UYARI: {exc}", flush=True)
             print("      Web arayuzu sinirli yerel modda acilmaya devam edecek.", flush=True)
 
-    ollama_client = OllamaClient(base_url=args.ollama_url, default_model=args.ollama_model)
+    active_ollama_model = (args.ollama_model or "").strip() or DEFAULT_OLLAMA_MODEL
+    ollama_client = OllamaClient(base_url=args.ollama_url, default_model=active_ollama_model)
     if not args.skip_ollama:
-        print(f"[2/4] Yerel ucretsiz Ollama ({args.ollama_model}) kontrol ediliyor...", flush=True)
+        print(f"[2/4] Yerel ucretsiz Ollama ({active_ollama_model}) kontrol ediliyor...", flush=True)
         ollama_status = ensure_local_ollama_running(
-            base_url=args.ollama_url, default_model=args.ollama_model
+            base_url=args.ollama_url, default_model=active_ollama_model
         )
         if ollama_status.get("available"):
+            installed_models = list(ollama_status.get("models") or [])
+            if not (args.ollama_model or "").strip() and "qwen2.5-coder:7b" in installed_models:
+                active_ollama_model = "qwen2.5-coder:7b"
+                ollama_client = OllamaClient(base_url=args.ollama_url, default_model=active_ollama_model)
             started_note = " (otomatik baslatildi)" if ollama_status.get("started_by_launcher") else ""
             print(
-                f"      Ollama: HAZIR{started_note} | Modeller: {', '.join(ollama_status.get('models') or [])}",
+                f"      Ollama: HAZIR{started_note} | Aktif Model: {active_ollama_model} | Modeller: {', '.join(installed_models)}",
                 flush=True,
             )
         else:
@@ -1155,9 +1513,14 @@ def main() -> int:
             "receipt_id": str(uuid4()),
         }
 
+    deliverables_store = OfficeDeliverablesStore(ROOT / ".runtime/office_deliverables")
+
     runner = LiveOfficeTaskRunner(
+        canonical_software_runner=canonical_software_runner,
+        canonical_software_ready=supervisor_admissions.ready if supervisor_admissions is not None else None,
         tenant_id="t1",
         ollama_client=ollama_client,
+        deliverables_store=deliverables_store,
         research_broker_reader=_research_broker_reader if args.skip_wsl else None,
         kernel_research_read=(
             (lambda scope: _kernel_research_readback(args.wsl_distro, args.research_readback_service, scope))
@@ -1229,6 +1592,7 @@ def main() -> int:
         snap["command_enabled"] = True
         snap["lifecycle_enabled"] = True
         snap["require_session_token"] = bool(args.require_session_token)
+        snap["kernel_auto_session"] = not bool(args.skip_wsl or args.require_session_token)
         snap["ollama"] = ollama_client.check_health(timeout=1.5)
         snap["worker_runner"] = runner.status_summary()
         snap["office_runs"] = runner.list_runs(limit=30)
@@ -1236,13 +1600,34 @@ def main() -> int:
         snap["budget"] = coordinator.budget_summary()
         snap["external_effects"] = coordinator.list_effects()
         snap["ceo_improvement"] = _evaluate_ceo_improvement()
-        if not snap.get("agent_instances"):
-            snap["agent_instances"] = agent_registry.list_authorized(
-                tenant_id=DEFAULT_TENANT_ID,
-                project_id=DEFAULT_PROJECT_ID,
-                allowed_tenant_id=DEFAULT_TENANT_ID,
-                allowed_project_ids=allowed_projects,
-            )
+        local_agents = agent_registry.list_authorized(
+            tenant_id=DEFAULT_TENANT_ID,
+            project_id=DEFAULT_PROJECT_ID,
+            allowed_tenant_id=DEFAULT_TENANT_ID,
+            allowed_project_ids=allowed_projects,
+        )
+        local_by_id = {a["agent_instance_id"]: a for a in local_agents}
+        pg_agents = snap.get("agent_instances")
+        if isinstance(pg_agents, list) and pg_agents:
+            merged_agents = []
+            for pga in pg_agents:
+                loc = local_by_id.get(pga.get("agent_instance_id"))
+                if loc is not None and pga.get("lease_remaining_ms") is None:
+                    merged_agents.append(
+                        {
+                            **pga,
+                            "state": loc["state"],
+                            "active_task_id": loc["active_task_id"],
+                            "active_attempt_id": loc["active_attempt_id"],
+                            "active_task_title": loc["active_task_title"],
+                            "lease_remaining_ms": loc.get("lease_remaining_ms"),
+                        }
+                    )
+                else:
+                    merged_agents.append(pga)
+            snap["agent_instances"] = merged_agents
+        else:
+            snap["agent_instances"] = local_agents
         return snap
 
     event_replay = OfficeEventReplay("t1", unordered_sources=frozenset({"outbox"}))
@@ -1263,7 +1648,7 @@ def main() -> int:
             if event.tenant_id == DEFAULT_TENANT_ID
         ]
         return event_replay.read(tenant_id, last_event_id, {
-            "ready": (1, [ProjectionEvent(1, "t1", "OfficeLiveReady", {"model": args.ollama_model})]),
+            "ready": (1, [ProjectionEvent(1, "t1", "OfficeLiveReady", {"model": active_ollama_model})]),
             "outbox": (12, outbox),
             "runner": (200, runner.recent_events()),
             "lifecycle": (200, lifecycle),
@@ -1295,6 +1680,8 @@ def main() -> int:
             bearer_token=bearer,
             state_provider=_improvement_state_context,
         ),
+        ceo_reports_provider=lambda: deliverables_store.list_reports(limit=30),
+        ceo_report_reader=deliverables_store.read_report,
     )
     url_office = f"http://{args.host}:{args.port}/"
     url_events = f"http://{args.host}:{args.port}/live-events"
@@ -1310,7 +1697,7 @@ def main() -> int:
 
         threading.Thread(target=_open_browser, daemon=True).start()
 
-    with make_server(args.host, args.port, app) as httpd:
+    with make_server(args.host, args.port, app, server_class=ThreadingWSGIServer) as httpd:
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

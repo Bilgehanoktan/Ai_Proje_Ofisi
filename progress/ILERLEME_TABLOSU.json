@@ -1,7 +1,7 @@
 {
   "version": 1,
   "canonical_workspace": "E:\\Projeler\\Ai_Proje_Ofisi",
-  "updated_at": "2026-11-28",
+  "updated_at": "2026-11-29",
   "summary": "23 Kasım 2026 kabul kaydına göre G0 insan onayı verildi ve MGT-TITLE-NORMALIZATION-01 ilk akışı 13/13 kabul edildi. 26 Kasım 2026 itibarıyla izole PostgreSQL 18.6 üzerinde 001–087 kalıcı kurulumu, 087 → 088 yükseltmesi + soğuk restart readback, zamanlanmış yedekten (basebackup-20261124T210001Z) restore + MOD-013 kuyruk kalıcılığı, iki ayrı tarayıcı oturumuyla 088 proje ayrımı (200 vs 403), canlı 087 kataloğunda 12 pinli profil (4 rol: EXP-01/EXP-02/MGR-01/QA-01, 4 beceri kartı, 4 yerel Ollama model profili: qwen2.5-coder:3b/7b, llama3.2:3b ve bge-m3:latest), eski GUNCEL/DOGRULA.py hash uyuşmazlığı için ayrı bakım kaydı (handover/BAKIM_GUNCEL_DOGRULA_HASH_20261126.md), uzak üretim SSH preflight + harici HTTPS allowlist doğrulayıcısı ve GitHub Actions uzak Linux CI hattı doğrulandı. Hedef uzak üretim sunucusu erişim bilgileri paylaşıldığında kurulum doğrudan çalıştırılmaya hazır.",
   "update_policy": "Her anlamlı geliştirmede ilgili satırı kanıtıyla güncelle. Tahmini oranı ölçülmüş sonuçtan ayır; değişmeyen alanı yeniden doğrulanmış sayma.",
   "areas": [
@@ -11,12 +11,13 @@
       "modules": [
         "MOD-011"
       ],
-      "status": "DEC-28C Kat 01 2.5D katmanlı hibrit ofis (koridor, kapı eşikleri, oda aksesuarları, seçim konturu, hareket azaltma), DEC-017 7 sekmeli Agent Detail ekranı, 087 Beceri Kataloğu görünümü, kanonik sol KPI ve CEO Kaizen paneli bağlandı.",
-      "ready": "Panel persistence, 6 /api/details restart readback, /live-events canlı SSE ekranı, 'Yeni görev ver' formu (POST /api/office-tasks, MGR-01 CEO otomatik delegasyon + .run-tree delegasyon ağacı + .run-ceo-report görünümü), CEO Sürekli Şirket Geliştirme / Kaizen paneli (#ceo-improvement-panel, GET/POST /api/ceo-improvement), DEC-28C Kat 01 2.5D hibrit & Phaser sahnesi (F1-COR koridor, kapı portalları, istasyon aksesuarları, durum filtresi, Seçiliye Odaklan, Hareket Azalt), DEC-017 7 sekmeli Agent Detail görünümü (#agent-detail-view), 087 AI Çalışanlar & Beceri Kataloğu (#skill-library, GET /api/office-architecture), sol menü kanonik KPI özeti (#nav-kpi-box), Onaylar sekmesinde rozet + görsel bütçe çubuğu (.budget-meter), 7 gerçek AgentInstance (088 FORCE RLS) seçimi ve Edge canlı tarayıcı doğrulaması tamamlandı.",
-      "missing": "Harici uzak üretim sunucusunda çok kullanıcılı dış ağ oturum doğrulaması açık.",
-      "next_step": "Harici uzak üretim sunucusu devreye alındığında çok kullanıcılı dış ağ oturumlarını izlemek.",
-      "last_reviewed": "2026-11-28",
+      "status": "DEC-28C Kat 01 2.5D katmanlı hibrit ofis, DEC-017 7 sekmeli Agent Detail ekranı, 087 Beceri Kataloğu, canlı ajan RUNNING lease eşitlemesi ve kalıcı CEO ekip rapor arşivi (.runtime/office_deliverables/) bağlandı.",
+      "ready": "Panel persistence, 6 /api/details restart readback, /live-events canlı SSE ekranı, 'Yeni görev ver' formu (POST /api/office-tasks, MGR-01 CEO otomatik delegasyon + pilot roller CODE-REVIEWER-01/SEC-QA-AUDITOR-01/TECH-WRITER-01 + .run-tree delegasyon ağacı + .run-ceo-report görünümü + GET /api/ceo-reports .md rapor indirme), OfficeDeliverablesStore (.runtime/office_deliverables/runs_journal.jsonl + reports/*.md kalıcı disk arşivi), CEO Sürekli Şirket Geliştirme / Kaizen paneli (#ceo-improvement-panel, GET/POST /api/ceo-improvement), DEC-28C Kat 01 2.5D hibrit & Phaser sahnesi (F1-COR koridor, kapı portalları, istasyon aksesuarları, durum filtresi, Seçiliye Odaklan, Hareket Azalt), DEC-017 7 sekmeli Agent Detail görünümü (#agent-detail-view), 087 AI Çalışanlar & Beceri Kataloğu (#skill-library, GET /api/office-architecture), sol menü kanonik KPI özeti (#nav-kpi-box), Onaylar sekmesinde rozet + görsel bütçe çubuğu (.budget-meter), 7 gerçek AgentInstance (088 FORCE RLS + canlı RUNNING lease_remaining_ms senkronu) seçimi ve Edge canlı tarayıcı doğrulaması tamamlandı.",
+      "missing": "CEO alt görevlerini tek sürümlü Kernel planından gösteren iş grafiği ve harici üretim ortamında oturum doğrulaması açık.",
+      "next_step": "Supervisor bağlantılı ofis başlatıcısı SOFTWARE doğrulamasını mühürden sonra insan kararına bırakır. Sırada Onaylar listesinden yetkili Kernel karar işlemi ve canlı koşuda QA devamının doğrulanması var.",
+      "last_reviewed": "2026-11-29",
       "evidence": [
+        "product/backend/company_os/runtime/deliverables_store.py",
         "product/backend/company_os/projections/office_layout.py",
         "tests/unit/test_office_architecture_ui.py",
         "product/backend/company_os/runtime/ceo_improvement.py",
@@ -309,7 +310,7 @@
       "status": "RESEARCH (Kernel DB makbuz geri okumalı) / SPREADSHEET (.xlsx) / OBLIGATION otonom kuyruk, bağımsız doğrulayıcı ve 087 PG kalıcılığı PASS",
       "ready": "MultiWorkTypeQueueRunner + AutonomousWorkerDaemon ile RESEARCH (Broker workspace.read + en az yetkili aipof_research_readback servisiyle r60_tool_consumptions / r60_engine_streams / r58_attestations / company.tasks görev ve proje kapsamlı native Kernel DB makbuz geri okuması: current_read & confirm_receipt), SPREADSHEET (gerçek OpenXML .xlsx paylaşımlı dizge/hücre ayrıştırıcısı ve .csv) ve OBLIGATION (yerel belge/HTML + harici HTTPS allowlist reddi) iş türleri canlı yerel Ollama (qwen2.5-coder:3b), bağımsız doğrulayıcı ve izole restore PG 18.6 087 company.work_template_validations kalıcılık readback'i ile doğrulandı.",
       "missing": "Hedef üretim ortamı için onaylı harici HTTPS allowlist domain listesi ve üretim sunucusunda gerçek RESEARCH worker tam native claim+read koşusu açık.",
-      "next_step": "Onaylı harici HTTPS allowlist domain listesi tanımlandığında OBLIGATION/RESEARCH dış kaynak adaptörünü üretimde devreye almak.",
+      "next_step": "RESEARCH, SPREADSHEET ve OBLIGATION sentetik ekip testlerinde kaynak makbuzu CEO teslim konusuna bağlandı. Canlı ekip koşularını ve onaylı dış kaynaklarla üretim doğrulamasını tamamla.",
       "last_reviewed": "2026-11-26",
       "evidence": [
         "verifier/src/independent_verifier/calibration.py",

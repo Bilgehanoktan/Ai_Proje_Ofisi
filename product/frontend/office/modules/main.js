@@ -284,14 +284,27 @@ export async function refreshLiveOffice() {
 
     const fieldset = document.getElementById('office-task-fieldset');
     const panelSub = document.getElementById('task-panel-sub');
+    const tokenInput = document.getElementById('office-task-token');
     taskCommandEnabled = Boolean(d.command_enabled);
     if (fieldset) fieldset.disabled = !taskCommandEnabled;
     if (panelSub) {
-      panelSub.textContent = taskCommandEnabled ? 'Görev gönderimi açık.' : 'Görev gönderimi kapalı.';
+      if (!taskCommandEnabled) {
+        panelSub.textContent = 'Görev gönderimi kapalı.';
+      } else if (d.kernel_auto_session) {
+        panelSub.textContent = 'Görev gönderimi açık · Tüm görevler otomatik Kernel PG (086 sahip oturumu) kaydına işlenir.';
+      } else {
+        panelSub.textContent = 'Görev gönderimi açık.';
+      }
+    }
+    if (tokenInput) {
+      tokenInput.placeholder = d.kernel_auto_session
+        ? 'Otomatik 086 sahip oturumu bağlı (boş bırakılabilir)'
+        : 'Girilirse Kernel PG kaydı da açılır';
     }
 
+    panels.renderDeliveryReviews(Array.isArray(d.office_runs) ? d.office_runs : []);
     if (Array.isArray(d.office_runs)) {
-      panels.renderOfficeRuns(d.office_runs);
+      panels.renderOfficeRuns(d.office_runs, d.counts?.tasks);
       if (lastSubmittedTaskId) {
         const match = d.office_runs.find((r) => r.task_id === lastSubmittedTaskId);
         const fb = document.getElementById('office-task-feedback');
@@ -375,7 +388,11 @@ export async function refreshLiveOffice() {
       Array.isArray(d.agent_instances) ? String(liveAgentInstances.length) : 'Veri yok';
     document.getElementById('stat-freshness').textContent = lastOfficeSnapshotAt;
     document.getElementById('office-footer-left').textContent = sourceLabel;
-    document.getElementById('office-footer-right').textContent = `Worker: ${workerState}`;
+    const softwareMode = {
+      CANONICAL_ADAPTER_CONFIGURED: 'SOFTWARE: Kanonik adaptör yapılandırılmış',
+      LOCAL_STRUCTURAL_ONLY: 'SOFTWARE: Yerel yürütme ve çıktı kontrolü',
+    }[wr.software_production_mode] || 'SOFTWARE: Yürütme yolu bilinmiyor';
+    document.getElementById('office-footer-right').textContent = `Worker: ${workerState} · ${softwareMode}`;
 
     document.getElementById('office-notice').textContent =
       `Yedekleme: ${sv.backup_timer || 'bilinmiyor'} · G0: ${d.g0 || 'bilinmiyor'} · İlk akış: ${d.first13 || 'bilinmiyor'}.`;
@@ -447,10 +464,16 @@ if (taskForm) {
       payload.model = selectedModel;
     }
     btn.disabled = true;
+    lastSubmittedTaskId = null;
     fb.textContent = 'Görev kuyruğa alınıyor…';
     try {
       const { ok, status, data } = await submitOfficeTask(payload, token);
       if (!ok) {
+        if (data.error === 'OFFICE_TASK_COMMIT_UNCONFIRMED') {
+          fb.textContent = 'Görev kaydedilmiş olabilir. Tekrar göndermeden önce görev kayıtlarını kontrol edin.';
+          await refreshLiveOffice();
+          return;
+        }
         fb.textContent = `Gönderilemedi (${status}): ${data.error || 'bilinmeyen hata'}`;
         return;
       }

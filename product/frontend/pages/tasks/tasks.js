@@ -11,6 +11,20 @@ let uncertain = sessionStorage.getItem(pendingKey);
 let pendingOperation = sessionStorage.getItem(pendingOperationKey) || 'objectives.create';
 let busy = false;
 const lines = id => $(id).value.split('\n').map(value => value.trim()).filter(Boolean);
+function loadTechnicalAcceptanceReference() {
+  const prefix = '#technical-acceptance?';
+  if (!location.hash.startsWith(prefix)) return;
+  const params = new URLSearchParams(location.hash.slice(prefix.length));
+  const ids = ['task', 'attempt', 'record'].map((key) => params.get(key));
+  if (!ids.every((value) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value || ''))) return;
+  [$('task-id').value, $('record-attempt-id').value, $('record-id').value] = ids;
+  $('record-expected-digest').value = '';
+  $('resource').value = 'acceptance_decisions';
+  $('record').hidden = true;
+  $('read-form').scrollIntoView();
+}
+window.addEventListener('hashchange', loadTechnicalAcceptanceReference);
+loadTechnicalAcceptanceReference();
 function selectOperation() {
   const operation = $('operation').value;
   for (const [name, op] of [['objective','objectives.create'], ['plan','plans.create'], ['task','tasks.create']]) {
@@ -164,20 +178,30 @@ $('receipt-form').addEventListener('submit', async event => {
 $('read-form').addEventListener('submit', async event => {
   event.preventDefault();
   if (!configured || busy) return;
+  const resource = $('resource').value;
+  const attemptId = $('record-attempt-id').value.trim();
+  const expectedDigest = $('record-expected-digest').value.trim();
+  if (resource === 'acceptance_decisions' && !attemptId) {
+    $('record').hidden = true;
+    $('read-feedback').textContent = 'Teknik kabul kaydını okumak için deneme numarasını girin.';
+    return;
+  }
   busy = true;
   $('record').hidden = true;
   $('read-feedback').textContent = 'Kayıt sorgulanıyor…';
   try {
-    const response = await post('/api/details',{resource:$('resource').value,
+    const response = await post('/api/details',{resource,
       task_id:$('task-id').value.trim(), record_id:$('record-id').value.trim(),
-      attempt_id:null, expected_digest:null, ui_generation:0});
+      attempt_id:attemptId || null, expected_digest:expectedDigest || null, ui_generation:0});
     if (!response.ok) throw new Error();
     if (response.value.semantics !== 'AUTHORIZED_FACT_NOT_CURRENT_STATE' || !response.value.result?.record) throw new Error();
     const record=response.value.result.record;
     const states={DRAFT:'Taslak',READY:'Çalışmaya hazır',RUNNING:'Çalışıyor',WAITING_APPROVAL:'Onay bekliyor',
       VERIFYING:'Sonuç kontrol ediliyor',CHANGES_REQUIRED:'Düzeltme gerekiyor',BLOCKED:'Bir engel nedeniyle durdu',
       ACCEPTED:'Kabul edildi',FAILED:'Başarısız oldu',CANCELLED:'İptal edildi',PRODUCED:'Çıktı üretildi. Kabul sonucu ayrıca kontrol edilmeli.'};
-    $('record-state').textContent=Object.hasOwn(states,record.state) ? states[record.state] : 'Bu kayıtta açıklanmış bir çalışma durumu bulunmuyor.';
+    $('record-state').textContent=resource === 'acceptance_decisions'
+      ? 'Kernel teknik kabul kaydı'
+      : Object.hasOwn(states,record.state) ? states[record.state] : 'Bu kayıtta açıklanmış bir çalışma durumu bulunmuyor.';
     $('record-title').textContent=typeof record.title==='string' ? record.title : '';
     $('record-raw').textContent=JSON.stringify(record,null,2);
     $('record').hidden=false;

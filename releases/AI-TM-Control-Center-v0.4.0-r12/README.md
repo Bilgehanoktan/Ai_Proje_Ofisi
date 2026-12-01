@@ -1,0 +1,41 @@
+# AI-TM Control Center v0.4.0-r12
+
+R12, mevcut Kaggle Compute Bridge’i Control Center’a bağlar. Yönetim ekranındaki
+**Kaggle Compute Center** bağlantısından GPU ve TPU kotaları, ölçüm zamanı,
+aktif görevler, hesaplama geçmişi ve son TPU pilotunun sonucu görülebilir.
+Gönder düğmesi kapalıdır. Panelin Kaggle iş gönderme rotası yoktur.
+
+## R12 kurulumu ve doğrulama
+
+1. ZIP arşivinin SHA-256 değerini yanındaki `.sha256` dosyasıyla karşılaştır.
+2. Paketi ayrı bir klasöre aç ve `py -B verify_package.py` çalıştır.
+3. Mevcut Manager, Registry ve Dispatcher klasörlerinin kardeşi olarak açtıysan
+   `py -B control_center.py --acceptance` ile yerel veriyi kontrol et.
+   Başka bir konumdan çalıştırıyorsan komuta `--runtime-root "%USERPROFILE%\AI-Tools"`
+   ekle. Başlatma için aynı parametreyi `Start-Control-Center.cmd` komutuna ver.
+4. Mevcut Bridge çalışır durumda olmalı. R12, Windows PowerShell profilindeki
+   sabit `cmux-kaggle` WSL çağrısından dağıtım ve komut yolunu okur.
+   Kaggle hesabını, CLI’ı veya Bridge’i yeniden kurman gerekmez.
+
+Panel açıkken 60 saniyede bir veri yenilenir. Kota ölçümü her başarılı okumada
+UTC olarak zamanlanır. Sağlayıcının kota yenileme zamanı GPU ve TPU kartlarında
+ayrıca görünür. Arayüz son pilot ve en çok sekiz ek kayıt için güncel durum
+sorgular. Diğer kayıtların son çalıştırma tarihi Kaggle listesinden gelir.
+Pilot raporu panelde özetlenir. Diğer işlerin sonuçları kendi Kaggle çıktı
+sayfasından açılır. Bölüm hataları ve eksik değerler ekranda ayrı gösterilir.
+
+Kontrol sonuçları ve açık işler [R12 kabul kaydında](R12-KABUL.md).
+
+## R11'den devralınan yönetim akışı
+
+Consolidated next milestone after R10B live provider quota write. Existing Token Manager, Registry RC2 and R08A dispatcher sources and databases remain in their existing sibling folders. No migration, cloud prompt or account rotation is implemented.
+
+## Start
+1. Verify archive SHA-256, extract to a new sibling folder under AI-Tools, verify manifest files, run `py -B -m unittest -v` and `py -B control_center.py --acceptance`.
+2. Close the **old dashboard server console only** (not the WSL server, Codex or Antigravity). Do not run multiple quota-writing panels simultaneously. Double-click `Start-Control-Center.cmd`.
+3. Under **Codex · süreli otomatik kota takibi**, enter the expected ChatGPT Plus email, explicitly approve and click start. The first read is immediate. Subsequent reads are scheduled 600 seconds after the previous read completes; no new reads are started after 3600 seconds. A read already in progress can finish after expiration. Stop from the management screen or close the server console. Closing just the browser tab does not stop polling. The email is retained in process memory only until stop/failure/expiry. No password or API key is required. The panel does not persist this approval across restarts.
+4. Use the monitoring page to view the status; it refreshes every 30 seconds. Any provider or database error stops automatic polling without retry. The old measurement retains its original timestamp and ordinary TTL. Stop polling before a manual Codex write. Antigravity remains manual; use official native `/usage`, not a wrapped automated quota call. Google consumer plans do not support third-party headless wrappers or a public consumer quota API (official FAQ and Google AI developer forum clarification, checked 2026-12-01).
+5. **Yerel görev çalıştır** runs only the existing R08A fixed echo smoke test in the accepted smoke workspace. Explicit approval is required. The original task ledger stores evidence. A reused task ID, unresolved task, dependency mismatch, absent DB or missing evidence is rejected. A timeout can leave the outcome uncertain: inspect the task ledger; do not resubmit. No arbitrary command execution or model dispatch is exposed.
+
+## Test evidence and limitations
+76 tests pass in the development Linux environment: 60 existing tests and 16 new tests (mock provider, temporary SQLite DBs, HTTP routes, polling lifetime and local task validation). Windows live acceptance and the actual scheduled second quota read and browser local execution remain pending. The HTTP server is single-threaded; it can be temporarily unresponsive during a provider or local task call. The dashboard remains bound to loopback, with private URL, Host/Origin/CSRF checks, and bounded request bodies. Do not share the private URL. No credit policy verification, real token measurement, Codex cloud task dispatch, parallel execution, Ollama integration or OS integration is included. A valid quota record is not task authorization. Older accepted packages are preserved. One panel writer at a time is the pilot operating requirement.

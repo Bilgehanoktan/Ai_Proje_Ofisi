@@ -51,7 +51,7 @@
           <p>Görevleri başlat, ajan durumunu izle ve sonuçları incele.</p>
         </div>
         <div class="stats">
-          <span>Kayıtlı görev<strong id="stat-roles">Veri yok</strong></span>
+          <span>Kernel görev (PG)<strong id="stat-roles">Veri yok</strong></span>
           <span>Ajan kaydı<strong id="stat-live-agent">Veri yok</strong></span>
           <span>Son veri<strong id="stat-freshness">Bağlı değil</strong></span>
         </div>
@@ -91,8 +91,8 @@
                   <option value="EXP-04">EXP-04 · Veri ve Tablo Analiz Uzmanı</option>
                 </select>
               </label>
-              <label>Kernel oturum anahtarı (opsiyonel · saklanmaz)
-                <input id="office-task-token" type="password" autocomplete="off" maxlength="8192" placeholder="Girilirse Kernel PG kaydı da açılır">
+              <label>Kernel oturum anahtarı (opsiyonel · tek sahip modunda otomatik)
+                <input id="office-task-token" type="password" autocomplete="off" maxlength="8192" placeholder="Boş bırakılırsa yerel 086 sahip oturumu kullanılır">
               </label>
             </div>
             <label>Ne yapılmasını istiyorsun?
@@ -208,6 +208,8 @@
               <p>Onay kayıtları bağlı değil; bekleyen onay sayısı bilinmiyor.</p>
               <p>Bu panel imza veya kabul işlemi gerçekleştirmez.</p>
             </div>
+            <h3>Teslim incelemeleri</h3>
+            <div id="delivery-reviews"><p>Henüz incelenecek ekip teslimi yok.</p></div>
             <h3>Ürün hafızası terfisi (MOD-012)</h3>
             <div id="memory-promotions-body"><p>Henüz hafıza adayı yok.</p></div>
             <h3>Bütçe ve dış işlemler (MOD-014)</h3>
@@ -229,6 +231,7 @@
             <div class="agent-current-task" id="context-task" hidden>
               <h3>Aktif görev</h3>
               <p id="context-task-title"></p>
+              <button type="button" class="mini-btn" id="context-open-task" hidden>Görev ayrıntısını aç</button>
             </div>
             <h3>Sorumluluk</h3>
             <p id="role-description">Planlama, delegasyon ve koordinasyon.</p>

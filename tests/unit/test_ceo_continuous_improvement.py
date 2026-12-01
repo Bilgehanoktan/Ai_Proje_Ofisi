@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import io
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 from company_os.api.http.app import make_wsgi_app
+from company_os.runtime.agent_instances import AgentInstanceRegistry
 from company_os.runtime.ceo_improvement import (
     KAIZEN_PREFIX,
     CeoContinuousImprovementEngine,
     CeoImprovementValidationError,
 )
+from company_os.runtime.deliverables_store import OfficeDeliverablesStore
 from company_os.runtime.live_task_runner import LiveOfficeTaskRunner
 
 
@@ -244,6 +249,138 @@ class CeoContinuousImprovementTests(unittest.TestCase):
         runs_limited = runner.list_runs(limit=1)
         returned_ids = {r["task_id"] for r in runs_limited}
         self.assertIn(created_kaizen["task_id"], returned_ids)
+
+    def test_agent_running_lease_and_ceo_deliverables_persistence(self) -> None:
+        tid = str(uuid4())
+        pid = str(uuid4())
+        aid = str(uuid4())
+        reg = AgentInstanceRegistry(stale_after_seconds=60.0)
+        reg.register_agent(
+            agent_instance_id=aid,
+            tenant_id=tid,
+            project_id=pid,
+            role_id="QA-01",
+            display_name="QA #1",
+            worker_principal="worker-qa-01",
+        )
+        reg.assign_task(agent_instance_id=aid, task_id="task-123", task_title="Kalite Kontrol")
+        listed = reg.list_authorized(
+            tenant_id=tid,
+            project_id=pid,
+            allowed_tenant_id=tid,
+            allowed_project_ids=frozenset({pid}),
+        )
+        self.assertEqual(listed[0]["state"], "RUNNING")
+        self.assertIsInstance(listed[0]["lease_remaining_ms"], int)
+        self.assertGreater(listed[0]["lease_remaining_ms"], 1000)
+
+        class _StubGen:
+            @staticmethod
+            def to_dict() -> dict[str, Any]:
+                return {
+                    "model": "stub-model",
+                    "response": "1. Somut bulgu\n2. Doğrulama adımı\n3. Sonuç özeti tamamlandı.",
+                    "response_sha256": "stub-sha",
+                    "eval_count": 30,
+                    "total_duration_ms": 8,
+                }
+
+        class _StubOllama:
+            default_model = "stub-model"
+
+            @staticmethod
+            def generate(*_args: Any, **_kwargs: Any) -> _StubGen:
+                return _StubGen()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = OfficeDeliverablesStore(Path(tmp) / "office_deliverables")
+            runner = LiveOfficeTaskRunner(
+                ollama_client=_StubOllama(),  # type: ignore[arg-type]
+                deliverables_store=store,
+                research_broker_reader=lambda path: {"relative_path": path, "receipt_id": "fixture-research-origin"},
+                verifier=lambda _spec, _exec: {"accepted": True, "verified_by": "TEST", "reason": "OK"},
+            )
+            parent = runner.submit_task(
+                {
+                    "title": "Güvenlik Denetimi",
+                    "goal": "RLS ve en az yetki sınırlarını denetle",
+                    "work_type": "RESEARCH",
+                    "role_id": "MGR-01",
+                    "read_path": "fixture.txt",
+                }
+            )
+            # Run parent + all delegated subtasks
+            for _ in range(5):
+                runner.run_once()
+
+            runs = runner.list_runs(limit=10)
+            parent_run = next(r for r in runs if r["task_id"] == parent["task_id"])
+            ceo_rep = parent_run["ceo_final_report"]
+            self.assertIsNotNone(ceo_rep)
+            self.assertTrue(str(ceo_rep["report_filename"]).endswith("_ceo_raporu.md"))
+            md_content = store.read_report(ceo_rep["report_filename"])
+            self.assertIn("Ekip (Uzman Ajanlar) Tam Çıktıları", md_content)
+            self.assertIn(ceo_rep["decision_subject_sha256"], md_content)
+            self.assertIn("Kaynak makbuzu (receipt_id):** `fixture-research-origin`", md_content)
+
+            # Path traversal rejected
+            with self.assertRaises(ValueError):
+                store.read_report("../outside.md")
+
+            # Restart recovery loads persisted runs & CEO report
+            restarted_runner = LiveOfficeTaskRunner(
+                ollama_client=_StubOllama(),  # type: ignore[arg-type]
+                deliverables_store=store,
+            )
+            restored = restarted_runner.list_runs(limit=10)
+            self.assertTrue(any(r["task_id"] == parent["task_id"] and r["ceo_final_report"] for r in restored))
+
+    def test_strip_prompt_echo_and_verifier_rejects_refusal_and_verbatim_copy(self) -> None:
+        import hashlib
+        from company_os.runtime.live_task_runner import strip_prompt_echo, verify_office_task_output
+
+        echoed = (
+            "**Görev Başlığı:** Güvenlik Denetimi\n"
+            "**İş Türü:** RESEARCH\n"
+            "**Ajan Rolü:** SEC-QA-AUDITOR-01\n"
+            "**Hedef:** RLS ve yetki sınırlarını denetle.\n"
+            "---\n"
+            "1. FORCE RLS politikaları tüm tablolarda aktif olmalıdır.\n"
+            "2. Superuser olmayan transport rolleri doğrulanmalıdır."
+        )
+        cleaned = strip_prompt_echo(echoed, "RLS ve yetki sınırlarını denetle.")
+        self.assertTrue(cleaned.startswith("1. FORCE RLS"))
+        self.assertNotIn("Görev Başlığı:", cleaned)
+
+        # Refusal response must be REJECTED
+        refusal_text = (
+            "Üzgünüm, ama size verdiğiniz görev açıklaması tamamen eksik görünüyor. "
+            "Daha fazla bilgi sağlamanız gerekiyor."
+        )
+        refusal_verdict = verify_office_task_output(
+            {"goal": "Kalite kontrol listesini üret ve doğrula.", "work_type": "RESEARCH"},
+            {
+                "response": refusal_text,
+                "response_sha256": hashlib.sha256(refusal_text.encode("utf-8")).hexdigest(),
+                "eval_count": 25,
+            },
+        )
+        self.assertFalse(refusal_verdict["accepted"])
+        self.assertEqual(refusal_verdict["reason"], "FAILED_NO_REFUSAL_OR_EVASION")
+
+        # Verbatim copy of task goal without new content must be REJECTED
+        goal_text = "Ortak temiz kod kuralları doğrultusunda hata yakalama ve kaynak temizliği kontrol listesi hazırla."
+        echo_only = f"Görev Başlığı: Test\nİş Türü: SOFTWARE\nAjan Rolü: EXP-01\nHedef:\n{goal_text}"
+        echo_verdict = verify_office_task_output(
+            {"goal": goal_text, "work_type": "SOFTWARE"},
+            {
+                "response": echo_only,
+                "response_sha256": hashlib.sha256(echo_only.encode("utf-8")).hexdigest(),
+                "eval_count": 30,
+            },
+        )
+        self.assertFalse(echo_verdict["accepted"])
+        self.assertEqual(echo_verdict["reason"], "FAILED_SUBSTANTIVE_NON_ECHO_CONTENT")
 
 
 if __name__ == "__main__":

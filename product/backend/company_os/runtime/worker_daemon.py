@@ -108,7 +108,9 @@ class AutonomousWorkerDaemon:
             verify_result = self._verify_task(task, exec_result)
             accepted = bool(verify_result.get("accepted"))
             outcome = "ACCEPTED" if accepted else "REJECTED"
-            if accepted:
+            if verify_result.get("awaiting_human") is True and not accepted:
+                outcome = "WAITING_HUMAN"
+            elif accepted:
                 self.stats.accepted += 1
             else:
                 self.stats.rejected += 1

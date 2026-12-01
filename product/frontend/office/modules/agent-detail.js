@@ -27,7 +27,7 @@ export function createAgentDetailDrawer(dialogEl) {
     const pre = document.createElement('pre');
     pre.className = 'run-output';
 
-    const relatedRuns = (currentRuns || []).filter((r) => r.role_id === currentAgent.role_id);
+    const relatedRuns = (currentRuns || []).filter((r) => r.agent_instance_id === currentAgent.agent_instance_id);
     if (currentTab === 'summary') {
       pre.textContent = JSON.stringify(
         {
@@ -62,7 +62,12 @@ export function createAgentDetailDrawer(dialogEl) {
         : 'Doğrulama kanıtı henüz yok.';
     } else if (currentTab === 'acceptance') {
       pre.textContent =
-        'Kabul kararları yalnızca yetkili Kernel r54_acceptance_decisions_read oturumu ile okunur.';
+        'Teknik kabul makbuzu görev, deneme ve kayıt numarasıyla yetkili Kernel oturumundan okunur.';
+      const link = document.createElement('a');
+      link.href = '/tasks#read-form';
+      link.textContent = 'Kernel kaydını aç';
+      bodyEl.append(pre, link);
+      return;
     } else {
       pre.textContent = `Olay akışı: ${currentAgent.last_seen_at || 'veri yok'}`;
     }

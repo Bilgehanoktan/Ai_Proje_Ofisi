@@ -1,0 +1,27 @@
+{
+  "version": "0.4.0-r12",
+  "files": {
+    "CHANGELOG.md": "f7dfdabeeda67d5554d6ef3f0ecfa66aa46f1269f8681d1f41fa3ec869239853",
+    "R12-KABUL.md": "8b05fdf8005aa357d58a125b8b164754efab38fbc99317c64d09faecd3935d20",
+    "README.md": "c29babc99da8416f20680bf0525058f45f3210947cc0351dcfae4f4b257ab9d9",
+    "Start-Control-Center.cmd": "6dec860332bc663e25a49f3353688a9cf2375efb5fcceee19d0fe96094c84122",
+    "bridge-read.ps1": "8a63c9a627ee8e6d38237041d3fd7cd01c2f7c955b276f2208af839092da9342",
+    "control_center.py": "dcd4960acbf7a87991cf92a034369ad38c5cd555903726e7632aeb6f815a3239",
+    "controller.py": "f8a9a0dac5ab68768a07497690f4006edc92f4e01b4b5fe2e69f0d6776fe05ff",
+    "dashboard.py": "d781995c9a03bb56deaebd2a73bdd2ce1136bcefe6dcb81b029254f9abb646d3",
+    "fixtures/dispatcher.py": "6542575a1715b05877c661daae2d153100784231ca332e077c6e28252e4c842e",
+    "kaggle_center.py": "5f8e71d049da09fde6c578e851a48e1765d9185d5b19d336d35f1ea77519f02a",
+    "legacy_manager.py": "2ff560f3e339b60eb149729711d23d1e7be27280225059a6d78cd089b4418ce8",
+    "manager.py": "e243f86bfd0ceb8eddea4bd01c3f5bcee56473f7858b41fb63128591a867b14f",
+    "quota_probe.py": "eec7628e8600d20eddfb38a0a207cfb1cea70726e0d0e7740535cdc53aabdb42",
+    "runtime.py": "3748ccc5e74745d84764fb570c53d1b5e7ee4d5ef5740905a41270c6845c8a31",
+    "test-results.txt": "a2d9d4350a68d1f8fe7b99d80f2eed0722f1024e7bde3cc7cb62e4fd93f5b2af",
+    "test_control_center.py": "a64c3275054c802e02f0996d4be25e63f3a63c330ce01b713516f4c45952050a",
+    "test_dashboard.py": "1f37a0259ae8263d404867b08dd3691a0298b61a331555fdbbc9c276cfae264b",
+    "test_kaggle_center.py": "1a7b5915d0298d68ad726ba01e291404c8a8579c378c76b17321168b3ba205b3",
+    "test_provider.py": "102ceb61f787b16c65d74b76eaca67de4fb37758ab8487410aa574991547fb8b",
+    "test_quota_probe.py": "2f6858a7a84b7d96a75253cabc6594ec132618d9579a8939e7a9ad8c72b742d5",
+    "test_r11.py": "413409b5338b3f4e6398e9c922fe688054d15ed960939415758a75b28802a2e8",
+    "verify_package.py": "97523b591299e73a248bf0a22354e6405cb5d67d5b8efde849bafac7137ba944"
+  }
+}

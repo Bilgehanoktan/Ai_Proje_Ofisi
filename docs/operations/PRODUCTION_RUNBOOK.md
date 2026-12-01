@@ -1,17 +1,18 @@
 # AI Proje Ofisi — Üretim İşletim ve Operasyon Rehberi
 
 - Canonical workspace: `E:\Projeler\Ai_Proje_Ofisi`
-- Son güncelleme: 2026-11-25
-- Kapsam: PostgreSQL 18.6 (`001..088`), en az yetkili servis rolleri (`aipof_owner_auth`, `aipof_http_kernel`, `aipof_catalog_087`, `aipof_research_readback`), `OWNER_AUTH` anahtar/oturum rotasyonu, `r65_spawn_linux.c` cgroup v2 delegasyonu, `AutonomousWorkerDaemon` ve yedek/kurtarma.
+- Son güncelleme: 2026-11-29
+- Kapsam: PostgreSQL 18.6 (`001..089`), en az yetkili servis rolleri (`aipof_owner_auth`, `aipof_http_kernel`, `aipof_catalog_087`, `aipof_research_readback`), `OWNER_AUTH` anahtar/oturum rotasyonu, `r65_spawn_linux.c` cgroup v2 delegasyonu, `AutonomousWorkerDaemon` ve yedek/kurtarma.
 
-## 1. Veritabanı Kurulumu ve Migration Sırası (`001..087`)
+## 1. Veritabanı Kurulumu ve Migration Sırası (`001..089`)
 - Resmî sıralama ve SHA256 pinleri: `database/assembly/assembly.json`.
-- Tüm kaynak SQL dosyaları (`database/sources/001..087`) güvenlik gereği `DESIGN_ONLY_G0_OPEN_NOT_AUTHORIZED` / `ROLLBACK;` ile inert tutulur; otomatik çalışma kapalıdır.
+- Pinli SQL dosyaları kaynak olarak tutulur. Assembly otomatik çalışmaz.
 - Temiz kurulum doğrulaması:
   ```bash
   PYTHONPATH=. python3 -B scripts/verification/verify_087_migration_pg.py
   ```
 - Beklenen sonuç: 4 yeni `087` tablosu (`catalog_entries`, `memory_promotions`, `work_template_validations`, `external_effect_ledger`) `FORCE ROW LEVEL SECURITY` aktif, `disabled_user_triggers = 0`, E0 tabloları değişmez.
+- Kat 01 için ayrıca `persistent_upgrade_088_to_089_office_restart` ve `office_bridge_binding_readback_after_restart` değerleri true olmalı. Betik geçici kümede çalışır. Üretim yükseltmesi ve canlı supervisor kabulü ayrı kaydedilir.
 
 ## 2. Native C Başlatıcı (`r65_spawn_linux.c`) ve cgroup v2 Delegasyonu
 - Derleme (sıfır uyarı zorunlu):
@@ -65,5 +66,6 @@
     --allowed-https-domains "docs.example.org,mevzuat.gov.tr" \
     --check-only
   ```
+- Bu çağrı uzak komut planını yazdırır. Hedef sunucuya bağlantı ve komut yürütmesi operatör tarafından ayrı olarak doğrulanır.
 - İzinli domain listesi tanımlandığında `OBLIGATION` HTTPS okuyucusu ve `MOD-014` dış webhook/bütçe koordinatörü yalnızca bu listedeki tam alan adlarına (`https://`) izin verir; liste dışındaki tüm harici hostlar `OBLIGATION_EXTERNAL_HOST_NOT_ALLOWED` / `EXTERNAL_HOST_NOT_ALLOWED` ile fail-closed reddedilir.
 - `087` kataloğu (`company.catalog_entries`, `FORCE RLS`) `Extensions087Store.seed_default_catalog_profiles(tenant_id)` ile 4 rol kartı (`EXP-01`, `EXP-02`, `MGR-01`, `QA-01`), 4 beceri kartı (`SKILL-PATCH-ATOMIC-01`, `SKILL-RESEARCH-READBACK-01`, `SKILL-XLSX-AUDIT-01`, `SKILL-OBLIGATION-EXTRACT-01`) ve 3 yerel Ollama model profilini (`qwen2.5-coder:3b`, `qwen2.5-coder:7b`, `llama3.2:3b`) SHA-256 özet pinleriyle idempotent olarak tohumlar.

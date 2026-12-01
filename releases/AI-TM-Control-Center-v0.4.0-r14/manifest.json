@@ -1,0 +1,33 @@
+{
+  "version": "0.4.0-r14",
+  "files": {
+    "CHANGELOG.md": "3e1d52c8ce992b557927020c2d17b0809d98e9633cbce8a0ab6ca82b02303801",
+    "R12-KABUL.md": "8b05fdf8005aa357d58a125b8b164754efab38fbc99317c64d09faecd3935d20",
+    "R13-KABUL.md": "42c33dbf1b533fbee09941e47e315df0d5b3e458af5c122f4da42e5c23c60638",
+    "R14-KABUL.md": "6b68a76dee56210e26ca77489a81a5f5d48e6b3e05c0f21ac9614a109efbbe77",
+    "README.md": "f73bac766c8ab3f90dc61d86db8ad6575027b2b4594f8fd40b37bdf364f56a6b",
+    "Start-Control-Center.cmd": "6dec860332bc663e25a49f3353688a9cf2375efb5fcceee19d0fe96094c84122",
+    "agent_manager.py": "4517555e01b30091545440c83ade2dbe8914c4653ef26f3c0d9191d7e09bd571",
+    "bridge-read.ps1": "4248cbe8ef5db22810b6f614e3e1336b4586b86e1b1ab3c66aee9eb31629c59d",
+    "control_center.py": "54c7c00389d04b4a16e38c7eb07640ba8e16cac538899a4c42a5583291e10fa4",
+    "controller.py": "f8a9a0dac5ab68768a07497690f4006edc92f4e01b4b5fe2e69f0d6776fe05ff",
+    "dashboard.py": "d781995c9a03bb56deaebd2a73bdd2ce1136bcefe6dcb81b029254f9abb646d3",
+    "fixtures/dispatcher.py": "6542575a1715b05877c661daae2d153100784231ca332e077c6e28252e4c842e",
+    "inference_center.py": "0dfa0cfbfc57eb1b4b61ac0267b0c4471bdeef085b7c6860bfeb61f6bdf54869",
+    "kaggle_center.py": "bcdf985c57388a48ec2e376c7e1f7ef76b1ce561d8bcd70c12bf09d3ff98a8bc",
+    "legacy_manager.py": "2ff560f3e339b60eb149729711d23d1e7be27280225059a6d78cd089b4418ce8",
+    "manager.py": "e243f86bfd0ceb8eddea4bd01c3f5bcee56473f7858b41fb63128591a867b14f",
+    "quota_probe.py": "eec7628e8600d20eddfb38a0a207cfb1cea70726e0d0e7740535cdc53aabdb42",
+    "runtime.py": "3748ccc5e74745d84764fb570c53d1b5e7ee4d5ef5740905a41270c6845c8a31",
+    "test-results.txt": "6fdb19d40379a07c127676208ccc54cd4e8f9181e72eaeb6081f6f062d08ac39",
+    "test_agent_manager.py": "b3b545978162143106f40b817acd2804404be322caccb6b4c503712a56e5395b",
+    "test_control_center.py": "a64c3275054c802e02f0996d4be25e63f3a63c330ce01b713516f4c45952050a",
+    "test_dashboard.py": "1f37a0259ae8263d404867b08dd3691a0298b61a331555fdbbc9c276cfae264b",
+    "test_inference_center.py": "ba2a53f1feae1961e39bcdfb3696e4e2c0b38502627b754ce7faad1c98dbecb0",
+    "test_kaggle_center.py": "1a7b5915d0298d68ad726ba01e291404c8a8579c378c76b17321168b3ba205b3",
+    "test_provider.py": "102ceb61f787b16c65d74b76eaca67de4fb37758ab8487410aa574991547fb8b",
+    "test_quota_probe.py": "2f6858a7a84b7d96a75253cabc6594ec132618d9579a8939e7a9ad8c72b742d5",
+    "test_r11.py": "413409b5338b3f4e6398e9c922fe688054d15ed960939415758a75b28802a2e8",
+    "verify_package.py": "5d92cc63312bc0769107c4cf39c8ba80430bfa03a359a24d5edde4bdd59504ec"
+  }
+}

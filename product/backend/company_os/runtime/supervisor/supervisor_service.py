@@ -12,6 +12,7 @@ import sqlite3
 import stat
 import sys
 import threading
+from uuid import uuid4
 
 from company_os.kernel.execution_protocol import Denied, Unknown, canonical
 from company_os.verification.runtime_verification import validate_expected
@@ -362,6 +363,113 @@ class RemoteReceiptValidator:
             self.rpc.call("verification.validate", expected=expected, payload=dict(report=report)),
             "valid",
         )
+
+
+class OfficeWorkflowAdmissions:
+    """Single-use handoff from the local supervisor to the office worker."""
+
+    def __init__(self):
+        self._pending = {}
+        self._reserving = set()
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _key(scope):
+        return tuple(scope[key] for key in ("tenant_id", "project_id", "task_id"))
+
+    def publish(self, scope, workflow, request):
+        saved_request = copy.deepcopy(request)
+        self._publish(scope, lambda: (workflow, saved_request))
+
+    def publish_reserved(self, scope, workflow, request, *, connect, auth, args, codec, audience, clock):
+        """Queue a reserved launch and obtain its ticket only when the office claims it."""
+        issue = self._reserved_request(
+            scope, workflow, request, connect=connect, auth=auth, args=args, codec=codec, audience=audience, clock=clock,
+        )
+        self._publish(scope, issue)
+
+    @staticmethod
+    def _reserved_request(scope, workflow, request, *, connect, auth, args, codec, audience, clock):
+        from company_os.kernel.kernel_adapters import committed_launch_ticket
+
+        scope = dict(scope)
+        if "wire" in request or any(str(auth.get(key)) != scope[key] for key in ("project_id", "task_id")):
+            raise Denied("OFFICE_RESERVED_LAUNCH_SCOPE_MISMATCH")
+        saved_request = copy.deepcopy(request)
+        auth = copy.deepcopy(auth)
+        args = copy.deepcopy(args)
+        audience = dict(audience)
+
+        def issue():
+            wire = committed_launch_ticket(
+                connect=connect, auth=auth, args=args, codec=codec, audience=audience,
+                clock=clock, expected_scope=scope,
+            )
+            return workflow, {**saved_request, "wire": wire}
+
+        return issue
+
+    def reserve_and_publish(
+        self, scope, workflow, request, *, connect, reserve_auth, reserve_args, consume_auth, codec, audience, clock
+    ):
+        """Commit the existing Kernel reservation before making an office job ready."""
+        from company_os.kernel.kernel_adapters import reserve_office_launch
+
+        if "wire" in request or any(str(consume_auth.get(key)) != scope[key] for key in ("project_id", "task_id")):
+            raise Denied("OFFICE_RESERVED_LAUNCH_SCOPE_MISMATCH")
+        scope = dict(scope)
+        key = self._key(scope)
+        with self._lock:
+            self._require_unpublished(key)
+            self._reserving.add(key)
+        try:
+            capability, digest = reserve_office_launch(
+                connect=connect, auth=reserve_auth, args=reserve_args, expected_scope=scope,
+            )
+            issue = self._reserved_request(
+                scope, workflow, request, connect=connect, auth=consume_auth,
+                args=[capability, digest, f"office-launch:{capability}", str(uuid4())],
+                codec=codec, audience=audience, clock=clock,
+            )
+            with self._lock:
+                self._pending[key] = issue
+        finally:
+            with self._lock:
+                self._reserving.remove(key)
+
+    def _require_unpublished(self, key):
+        if key in self._pending or key in self._reserving:
+            raise Denied("OFFICE_WORKFLOW_ALREADY_PENDING")
+
+    def _publish(self, scope, resolve):
+        key = self._key(scope)
+        with self._lock:
+            self._require_unpublished(key)
+            self._pending[key] = resolve
+
+    def take(self, scope):
+        with self._lock:
+            admitted = self._pending.pop(self._key(scope), None)
+        if admitted is None:
+            raise Denied("OFFICE_WORKFLOW_ADMISSION_UNAVAILABLE")
+        return admitted()
+
+    def ready(self, scope):
+        with self._lock:
+            return self._key(scope) in self._pending
+
+
+def office_software_runner(resolve_admitted_workflow, *, require_human_review=False):
+    """Bind an office task to a supervisor-owned, already admitted workflow."""
+    def run(task):
+        scope = {key: task[key] for key in ("tenant_id", "project_id", "task_id")}
+        workflow, request = resolve_admitted_workflow(dict(scope))
+        workflow_request = {**request, "expected_office_scope": scope}
+        if require_human_review:
+            workflow_request["defer_acceptance"] = True
+        return workflow.run(**workflow_request)
+
+    return run
 
 
 def service_workflow(

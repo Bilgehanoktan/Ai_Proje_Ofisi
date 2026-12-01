@@ -1048,34 +1048,62 @@ def _persist_submission_via_wsl_kernel(
         },
         ensure_ascii=False,
     )
+    def _run_wsl_submit() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                "wsl",
+                "-d",
+                distro,
+                "-u",
+                "root",
+                "--",
+                "/usr/sbin/runuser",
+                "-u",
+                "aipof-dbtest",
+                "--",
+                "python3",
+                "-c",
+                WSL_KERNEL_SUBMIT_PY,
+            ],
+            input=wire,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+
+    def _is_pg_connection_error(stderr_text: str) -> bool:
+        low = (stderr_text or "").lower()
+        return any(
+            token in low
+            for token in (
+                "connection refused",
+                "operationalerror",
+                "could not connect",
+                "no such file or directory",
+            )
+        )
+
     with _WSL_KERNEL_SUBMIT_LOCK:
         try:
-            res = subprocess.run(
-                [
-                    "wsl",
-                    "-d",
-                    distro,
-                    "-u",
-                    "root",
-                    "--",
-                    "/usr/sbin/runuser",
-                    "-u",
-                    "aipof-dbtest",
-                    "--",
-                    "python3",
-                    "-c",
-                    WSL_KERNEL_SUBMIT_PY,
-                ],
-                input=wire,
-                capture_output=True,
-                text=True,
-                timeout=30,
-            )
+            res = _run_wsl_submit()
         except subprocess.TimeoutExpired:
             raise OfficeTaskCommitUnconfirmed() from None
+        if res.returncode != 0 and res.returncode != 75 and _is_pg_connection_error(res.stderr):
+            try:
+                ensure_wsl_services(distro)
+                res = _run_wsl_submit()
+            except subprocess.TimeoutExpired:
+                raise OfficeTaskCommitUnconfirmed() from None
+            except Exception:
+                pass
     if res.returncode == 75:
         raise OfficeTaskCommitUnconfirmed()
     if res.returncode != 0:
+        err_low = (res.stderr or "").lower()
+        if "badrequest" in err_low or "validationerror" in err_low:
+            raise OfficeTaskValidationError("KERNEL_TASK_BAD_REQUEST")
+        if _is_pg_connection_error(res.stderr):
+            raise RuntimeError("KERNEL_POSTGRES_UNAVAILABLE")
         raise PermissionError("KERNEL_SESSION_OR_AUTHORITY_REJECTED")
     lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip().startswith("{")]
     try:

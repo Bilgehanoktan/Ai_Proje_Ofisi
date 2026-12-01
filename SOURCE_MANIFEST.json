@@ -585,7 +585,7 @@
     "scripts/operations/check_remote_ssh_ready.py": "f4a3db5631fd18b02b62c20dd7d46e7fd18327afa975991f90ad0994696cc3b8",
     "scripts/operations/run_pg_basebackup.sh": "f4f23daeaed99406d6275babf69fb4189540605503c88724f704cb89133c3114",
     "scripts/operations/run_worker_daemon.py": "f46c11c7cd48c966d6a8460853a73d0b27e6d99b83dc5d575612d8c6977ee859",
-    "scripts/operations/start_office_local.py": "b439ff7c8300b5b0191207a370b8f6a09e03dc7172453091576658c15fa90aeb",
+    "scripts/operations/start_office_local.py": "67819b039ba999df152f80dc2d4d1c9a2d4e9e7dbac562a397cd372b1ed3c5a1",
     "scripts/serve_configured_ui.py": "7ab3fabd02cc3ca731cfbc7254cf2bee7c7c086711499025e06a1d7dcf799b59",
     "scripts/serve_standalone.py": "7ab3fabd02cc3ca731cfbc7254cf2bee7c7c086711499025e06a1d7dcf799b59",
     "scripts/verification/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",

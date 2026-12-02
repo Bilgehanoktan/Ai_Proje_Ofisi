@@ -16,6 +16,7 @@ from company_os.catalog.memory_promotion import (
     MemoryRecord,
     build_default_087_catalog_entries,
 )
+from company_os.catalog.skill_metadata_pilot import build_pilot_087_catalog_entries
 from company_os.engine.ollama_adapter import LOCAL_OLLAMA_MODEL_PROFILES
 
 
@@ -113,6 +114,12 @@ class Extensions087Store:
         entries = build_default_087_catalog_entries(
             tid, model_profiles=LOCAL_OLLAMA_MODEL_PROFILES
         )
+        return [self.upsert_catalog_entry(entry) for entry in entries]
+
+    def seed_pilot_087_roles(self, tenant_id: str) -> list[dict[str, Any]]:
+        """Seed Faz B1 3-role pilot entries (CODE-REVIEWER-01, SEC-QA-AUDITOR-01, TECH-WRITER-01) idempotently."""
+        tid = _require_non_empty(tenant_id, "TENANT_ID")
+        entries = build_pilot_087_catalog_entries(tid)
         return [self.upsert_catalog_entry(entry) for entry in entries]
 
     def save_memory_promotion(self, record: MemoryRecord) -> dict[str, Any]:

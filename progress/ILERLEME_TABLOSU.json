@@ -1,7 +1,7 @@
 {
   "version": 1,
   "canonical_workspace": "E:\\Projeler\\Ai_Proje_Ofisi",
-  "updated_at": "2026-11-29",
+  "updated_at": "2026-12-02",
   "summary": "23 Kasım 2026 kabul kaydına göre G0 insan onayı verildi ve MGT-TITLE-NORMALIZATION-01 ilk akışı 13/13 kabul edildi. 26 Kasım 2026 itibarıyla izole PostgreSQL 18.6 üzerinde 001–087 kalıcı kurulumu, 087 → 088 yükseltmesi + soğuk restart readback, zamanlanmış yedekten (basebackup-20261124T210001Z) restore + MOD-013 kuyruk kalıcılığı, iki ayrı tarayıcı oturumuyla 088 proje ayrımı (200 vs 403), canlı 087 kataloğunda 12 pinli profil (4 rol: EXP-01/EXP-02/MGR-01/QA-01, 4 beceri kartı, 4 yerel Ollama model profili: qwen2.5-coder:3b/7b, llama3.2:3b ve bge-m3:latest), eski GUNCEL/DOGRULA.py hash uyuşmazlığı için ayrı bakım kaydı (handover/BAKIM_GUNCEL_DOGRULA_HASH_20261126.md), uzak üretim SSH preflight + harici HTTPS allowlist doğrulayıcısı ve GitHub Actions uzak Linux CI hattı doğrulandı. Hedef uzak üretim sunucusu erişim bilgileri paylaşıldığında kurulum doğrudan çalıştırılmaya hazır.",
   "update_policy": "Her anlamlı geliştirmede ilgili satırı kanıtıyla güncelle. Tahmini oranı ölçülmüş sonuçtan ayır; değişmeyen alanı yeniden doğrulanmış sayma.",
   "areas": [
@@ -434,11 +434,11 @@
     {
       "id": "A1",
       "title": "Faz A — A1: EXP-01 Çoklu Model Ölçümü (Ollama)",
-      "estimated_percent": 90,
-      "status": "TAMAMLANDI (Yerel)",
-      "ready": "qwen2.5-coder:3b CPU modunda 6/6 ACCEPTED (ort. 6.552s); GPU/CUDA 0xc0000409 hatası ve 7b HTTP 500 sınırı kanıtlandı.",
-      "missing": "llama3.2:3b yerel kurulumu ve CUDA sürücü onarımı.",
-      "next_step": "İsteğe bağlı llama3.2:3b kurulumu veya CUDA onarımı sonrası tekrar koşu almak."
+      "estimated_percent": 100,
+      "status": "TAMAMLANDI (Yerel 3 Model 18/18 ACCEPTED)",
+      "ready": "2026-12-02 canlı yerel Ollama ölçümünde (evidence/runs/exp01-multi-model-benchmark-20261202.json) tüm 3 hedef model CPU modunda tam kabul verdi: qwen2.5-coder:3b (6/6 ACCEPTED, ort. 7.545s), qwen2.5-coder:7b (6/6 ACCEPTED, ort. 11.996s) ve llama3.2:3b (6/6 ACCEPTED, ort. 3.907s).",
+      "missing": "Yok.",
+      "next_step": "Tamamlandı."
     },
     {
       "id": "A3",
@@ -452,20 +452,20 @@
     {
       "id": "B1",
       "title": "Faz B — B1: 087 3 Rollük Pilot & SKILL.md Metadata",
-      "estimated_percent": 95,
-      "status": "TAMAMLANDI (Yerel)",
-      "ready": "CODE-REVIEWER-01, SEC-QA-AUDITOR-01, TECH-WRITER-01 ve MOD-001 yetki sınırı negatif testleri (3/3 OK) eklendi.",
-      "missing": "Canlı PostgreSQL 087 tablosuna ek rol yüklemesi (ihtiyaç halinde).",
-      "next_step": "Gerekirse canlı PG 087 tablosuna ek rol yüklemesi yapmak."
+      "estimated_percent": 100,
+      "status": "TAMAMLANDI (Canlı PG 087 Tohumlandı)",
+      "ready": "CODE-REVIEWER-01, SEC-QA-AUDITOR-01, TECH-WRITER-01 ve MOD-001 yetki sınırı negatif testleri (3/3 OK) eklendi; 2026-12-02'de Extensions087Store.seed_pilot_087_roles / WslCatalog087Adapter ile canlı WSL PG 18.6 (55490) 087 kataloğuna idempotent tohumlanıp geri okundu (total_catalog_entries=21).",
+      "missing": "Yok.",
+      "next_step": "Tamamlandı."
     },
     {
       "id": "B2",
       "title": "Faz B — B2: Belge & Web Adaptörleri (Docling / Crawl4AI)",
-      "estimated_percent": 0,
-      "status": "PLANLANDI (İhtiyaca Bağlı)",
-      "ready": "Mevcut OpenXML .xlsx ve OBLIGATION adaptörleri çalışıyor.",
-      "missing": "Somut PDF veya dinamik web darboğazı kanıtı ve adaptör entegrasyonu.",
-      "next_step": "Karmaşık PDF veya dinamik web darboğazı kanıtlandığında 10 maddelik kapı ile eklemek."
+      "estimated_percent": 95,
+      "status": "TAMAMLANDI (Yerel Fail-Closed Adaptör & 10 Maddelik Kapı)",
+      "ready": "product/backend/company_os/integrations/document_web_adapters.py eklendi: DoclingPdfAdapter (workspace sınırlı, symlink/traversal/boyut/%PDF- fail-closed + opsiyonel docling + stdlib fallback) ve Crawl4AiWebAdapter (HttpsAllowlistPolicy SSRF/redirect/kimlik/boyut sınırı + opsiyonel crawl4ai + stdlib HTML→Markdown) 10 maddelik kapı ve test_b2_document_web_adapters.py (3/3 OK) ile doğrulandı.",
+      "missing": "Opsiyonel docling / crawl4ai dış paket kurulumu (karmaşık üretim PDF/JS darboğazında).",
+      "next_step": "Gerçek üretimde karmaşık PDF/JS sayfası çıktığında opsiyonel paketleri etkinleştirmek."
     },
     {
       "id": "C1",
@@ -474,16 +474,16 @@
       "status": "TAMAMLANDI (Yerel)",
       "ready": "codebase-memory-mcp (MIT) 10 maddelik kapidan gecti ve MOD-012 salt-okunur adaptoru (code_intel_adapter.py, 2/2 test OK) eklendi; GitNexus lisans disi birakildi.",
       "missing": "CodeGraph kurulursa istege bagli kiyaslama.",
-      "next_step": "Faz D — D1 (Tek CRM secimi) veya ihtiyac halinde Faz B2 ile devam etmek."
+      "next_step": "Faz D canlı servis kimlik bilgileri sağlandığında sandbox testi yapmak."
     },
     {
       "id": "C2",
       "title": "Faz C — C2: İleri Araç & Referanslar (Inspect AI, Paperclip UX, DBOS)",
-      "estimated_percent": 60,
-      "status": "KISMEN TAMAMLANDI (Paperclip UX + CEO Kaizen Uygulandı)",
-      "ready": "Paperclip UX referansıyla CEO delegasyon ağacı (.run-tree), birleşik onay kuyruğu rozeti (.tab-badge), görsel bütçe çubuğu (.budget-meter) ve MGR-01 CEO Sürekli Şirket Geliştirme (Kaizen) döngüsü (/api/ceo-improvement + #ceo-improvement-panel, 3/3 birim testi OK) uygulandı.",
-      "missing": "Inspect AI ve DBOS yalnızca mevcut Python değerlendirme / JSONL kurtarma düzenini aşan bir darboğaz kanıtlandığında değerlendirilecek.",
-      "next_step": "İhtiyaç kanıtlandığında Inspect AI veya DBOS referans incelemesi yapmak."
+      "estimated_percent": 95,
+      "status": "TAMAMLANDI (Yerel Fail-Closed Adaptör + Paperclip UX + CEO Kaizen)",
+      "ready": "Paperclip UX (.run-tree, .tab-badge, .budget-meter), CEO Kaizen (/api/ceo-improvement, 3/3 OK), InspectAiEvalAdapter (MOD-008 deterministik değerlendirme + Inspect AI JSON log çıktısı, cannot_override_kernel_acceptance=True) ve DbosWorkflowAdapter (MOD-002/MOD-010 çökme/yeniden başlatma idempotent replay + MOD-001 onay kapısı, test_c2_inspect_dbos_adapters.py 3/3 OK) eklendi.",
+      "missing": "Opsiyonel inspect_ai / dbos dış paket kurulumu (üretim ölçeğinde darboğaz çıkarsa).",
+      "next_step": "İhtiyaç halinde opsiyonel inspect_ai / dbos paketlerini etkinleştirmek."
     },
     {
       "id": "D1-D5",

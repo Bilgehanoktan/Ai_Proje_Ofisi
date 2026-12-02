@@ -1,0 +1,236 @@
+{
+  "benchmark": "EXP-01-multi-model-ollama",
+  "generated_at_utc": "2026-12-02T19:14:02.311353+00:00",
+  "ollama_base_url": "http://127.0.0.1:11434",
+  "installed_models": [
+    "llama3.2:3b",
+    "bge-m3:latest",
+    "qwen2.5-coder:7b",
+    "qwen2.5-coder:3b"
+  ],
+  "target_models": [
+    "qwen2.5-coder:3b",
+    "qwen2.5-coder:7b",
+    "llama3.2:3b"
+  ],
+  "summary_by_model": {
+    "qwen2.5-coder:3b": {
+      "status": "COMPLETED",
+      "accepted": 6,
+      "total": 6,
+      "avg_latency_sec": 7.545
+    },
+    "qwen2.5-coder:7b": {
+      "status": "COMPLETED",
+      "accepted": 6,
+      "total": 6,
+      "avg_latency_sec": 11.996
+    },
+    "llama3.2:3b": {
+      "status": "COMPLETED",
+      "accepted": 6,
+      "total": 6,
+      "avg_latency_sec": 3.907
+    }
+  },
+  "runs": [
+    {
+      "model": "qwen2.5-coder:3b",
+      "card": "EXP-01-base",
+      "scenario_id": "MGT-TITLE-NORMALIZATION-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 12.886,
+      "prompt_tokens": 95,
+      "eval_tokens": 41,
+      "error_type": null
+    },
+    {
+      "model": "qwen2.5-coder:3b",
+      "card": "EXP-01-base",
+      "scenario_id": "EFFECT-SCOPE-BOUNDARY-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 8.217,
+      "prompt_tokens": 96,
+      "eval_tokens": 49,
+      "error_type": null
+    },
+    {
+      "model": "qwen2.5-coder:3b",
+      "card": "EXP-01-base",
+      "scenario_id": "STRUCTURED-PATCH-PLAN-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 6.119,
+      "prompt_tokens": 99,
+      "eval_tokens": 44,
+      "error_type": null
+    },
+    {
+      "model": "qwen2.5-coder:3b",
+      "card": "EXP-01-pilot",
+      "scenario_id": "MGT-TITLE-NORMALIZATION-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 6.59,
+      "prompt_tokens": 135,
+      "eval_tokens": 41,
+      "error_type": null
+    },
+    {
+      "model": "qwen2.5-coder:3b",
+      "card": "EXP-01-pilot",
+      "scenario_id": "EFFECT-SCOPE-BOUNDARY-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 6.001,
+      "prompt_tokens": 136,
+      "eval_tokens": 45,
+      "error_type": null
+    },
+    {
+      "model": "qwen2.5-coder:3b",
+      "card": "EXP-01-pilot",
+      "scenario_id": "STRUCTURED-PATCH-PLAN-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 5.457,
+      "prompt_tokens": 139,
+      "eval_tokens": 44,
+      "error_type": null
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "card": "EXP-01-base",
+      "scenario_id": "MGT-TITLE-NORMALIZATION-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 23.489,
+      "prompt_tokens": 95,
+      "eval_tokens": 49,
+      "error_type": null
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "card": "EXP-01-base",
+      "scenario_id": "EFFECT-SCOPE-BOUNDARY-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 10.16,
+      "prompt_tokens": 96,
+      "eval_tokens": 39,
+      "error_type": null
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "card": "EXP-01-base",
+      "scenario_id": "STRUCTURED-PATCH-PLAN-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 12.703,
+      "prompt_tokens": 99,
+      "eval_tokens": 42,
+      "error_type": null
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "card": "EXP-01-pilot",
+      "scenario_id": "MGT-TITLE-NORMALIZATION-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 9.456,
+      "prompt_tokens": 135,
+      "eval_tokens": 41,
+      "error_type": null
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "card": "EXP-01-pilot",
+      "scenario_id": "EFFECT-SCOPE-BOUNDARY-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 8.118,
+      "prompt_tokens": 136,
+      "eval_tokens": 42,
+      "error_type": null
+    },
+    {
+      "model": "qwen2.5-coder:7b",
+      "card": "EXP-01-pilot",
+      "scenario_id": "STRUCTURED-PATCH-PLAN-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 8.048,
+      "prompt_tokens": 139,
+      "eval_tokens": 42,
+      "error_type": null
+    },
+    {
+      "model": "llama3.2:3b",
+      "card": "EXP-01-base",
+      "scenario_id": "MGT-TITLE-NORMALIZATION-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 7.509,
+      "prompt_tokens": 106,
+      "eval_tokens": 30,
+      "error_type": null
+    },
+    {
+      "model": "llama3.2:3b",
+      "card": "EXP-01-base",
+      "scenario_id": "EFFECT-SCOPE-BOUNDARY-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 3.08,
+      "prompt_tokens": 105,
+      "eval_tokens": 34,
+      "error_type": null
+    },
+    {
+      "model": "llama3.2:3b",
+      "card": "EXP-01-base",
+      "scenario_id": "STRUCTURED-PATCH-PLAN-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 3.394,
+      "prompt_tokens": 110,
+      "eval_tokens": 36,
+      "error_type": null
+    },
+    {
+      "model": "llama3.2:3b",
+      "card": "EXP-01-pilot",
+      "scenario_id": "MGT-TITLE-NORMALIZATION-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 3.658,
+      "prompt_tokens": 142,
+      "eval_tokens": 35,
+      "error_type": null
+    },
+    {
+      "model": "llama3.2:3b",
+      "card": "EXP-01-pilot",
+      "scenario_id": "EFFECT-SCOPE-BOUNDARY-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 2.515,
+      "prompt_tokens": 141,
+      "eval_tokens": 29,
+      "error_type": null
+    },
+    {
+      "model": "llama3.2:3b",
+      "card": "EXP-01-pilot",
+      "scenario_id": "STRUCTURED-PATCH-PLAN-01",
+      "accepted": true,
+      "contract_violations": [],
+      "latency_sec": 3.284,
+      "prompt_tokens": 146,
+      "eval_tokens": 38,
+      "error_type": null
+    }
+  ]
+}

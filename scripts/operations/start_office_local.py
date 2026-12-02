@@ -886,6 +886,12 @@ class WslCatalog087Adapter:
         )
         return [self.upsert_catalog_entry(entry) for entry in entries]
 
+    def seed_pilot_087_roles(self, tenant_id: str) -> list[dict]:
+        from company_os.catalog.skill_metadata_pilot import build_pilot_087_catalog_entries
+
+        entries = build_pilot_087_catalog_entries(tenant_id)
+        return [self.upsert_catalog_entry(entry) for entry in entries]
+
 
 def parse_allowed_https_domains(raw: str | None) -> frozenset[str]:
     """Parse and validate comma-separated external HTTPS domain allowlist."""

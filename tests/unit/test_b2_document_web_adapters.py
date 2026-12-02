@@ -115,6 +115,21 @@ class TestB2DocumentWebAdapters(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_owner_approved_https_domains_config_loads_and_validates(self) -> None:
+        from scripts.operations.start_office_local import load_allowed_https_domains_file
+
+        cfg_path = pathlib.Path(__file__).resolve().parents[2] / "config" / "allowed-https-domains.json"
+        domains = load_allowed_https_domains_file(str(cfg_path))
+        self.assertGreaterEqual(len(domains), 90)
+        self.assertIn("www.mevzuat.gov.tr", domains)
+        self.assertIn("docs.python.org", domains)
+        policy = HttpsAllowlistPolicy(allowed_domains=domains)
+        self.assertEqual(policy.validate_url("https://docs.python.org/3/"), "https://docs.python.org/3/")
+        with self.assertRaisesRegex(PermissionError, "DOMAIN_NOT_ALLOWLISTED"):
+            policy.validate_url("https://untrusted.example.invalid/")
+        with self.assertRaisesRegex(PermissionError, "SSRF_IP_BLOCKED"):
+            policy.validate_url("https://169.254.169.254/latest/meta-data/")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -198,9 +198,9 @@
       ],
       "status": "Broker canlı yama zinciri, çok dosyalı atomik yama, workspace.read ve MOD-013 (.xlsx/OBLIGATION) araç adaptörleri doğrulandı",
       "ready": "tool.authorize_final -> tool.consume -> LinuxSingleFileExecutor -> r60_effect_finish -> r58_patch_receipt zinciri canlı PostgreSQL'de çalıştı; ToolKernel.effect_scope çok satırlı base64 frame hatası onarıldı; rootless WSL okuması ve FIFO reddi geçti; Broker + Kernel effect_scope + Journal üzerinden çok dosyalı atomik yama ve kapsam dışı reddi (test_multi_file_patch_regression_enforces_scope_and_atomicity), fail-closed HttpsAllowlistPolicy (SSRF/özel IP/redirect/URL-kimlik reddi ve boyut sınırı) ile RESEARCH/SPREADSHEET(.xlsx)/OBLIGATION araç adaptörleri (check_office_task_browser.py, test_live_office_tasks.py, test_hardening_mod012_mod014_https.py) doğrulandı.",
-      "missing": "Harici üretim ortamı için onaylı dış HTTPS domain listesi açık.",
-      "next_step": "Onaylı dış HTTPS domain listesi tanımlandığında dış ağ okuma adaptörünü üretimde etkinleştirmek.",
-      "last_reviewed": "2026-11-26",
+      "missing": "Ticari dış API sağlayıcıları için canlı kimlik bilgileri açık (99 alan adlı salt-okunur HTTPS allowlist config/allowed-https-domains.json ile onaylandı).",
+      "next_step": "İhtiyaç halinde yeni domainleri config/allowed-https-domains.json dosyasına ekleyip canlı servisi yenilemek.",
+      "last_reviewed": "2026-12-02",
       "evidence": [
         "product/backend/company_os/broker/https_allowlist.py",
         "tests/unit/test_hardening_mod012_mod014_https.py",
@@ -362,8 +362,8 @@
       ],
       "status": "086+087+088+089 kurulumu, izole yedek/restore/epoch kurtarma, uzak Oracle Cloud (aipof-oracle-01) 380/380 + 001..089 PG 18.7 ve 3 systemd servisi aktif",
       "ready": "086+087+088+089 canlı kurulumu, taze boot clock epoch/sample aktivasyonu, OWNER_AUTH signer enrollment, PG soğuk restart sürekliliği, izole pg_basebackup/pg_verifybackup + restore sonrası clock epoch invalidation, uzak üretim SSH host takma adı (--remote-ssh-host) + harici HTTPS domain allowlist (--allowed-https-domains) preflight doğrulayıcısı, Oracle Cloud Always Free (aipof-oracle-01, 92.5.83.47, Ubuntu 22.04, x86_64, cgroup2fs, PostgreSQL 18.7, Python 3.14.10) canlı kurulumu (380/380 Linux testi PASS, 001..089 PG 18.7 kurulum/yükseltme/soğuk restart PASS, r65_spawn_linux.so + r55_clock_observer.so, aipof-worker-daemon.service / aipof-office-ui.service / aipof-pg-backup.timer active) ve üretim işletim rehberi (docs/operations/PRODUCTION_RUNBOOK.md) doğrulandı.",
-      "missing": "Onaylı harici HTTPS domain listesi ve isteğe bağlı 24 GB ARM (Ollama 7B) yükseltmesi açık.",
-      "next_step": "SSH tüneliyle (ssh -L 8765:127.0.0.1:8765 aipof-oracle-01) uzak ofisi kullanmak; ihtiyaç halinde onaylı dış HTTPS domainleri ve ticari servis kimlik bilgilerini bağlamak.",
+      "missing": "İsteğe bağlı 24 GB ARM (Ollama 7B) yükseltmesi ve ticari Faz D canlı kimlik bilgileri açık (99 alan adlı salt-okunur HTTPS allowlist config/allowed-https-domains.json ile tanımlandı).",
+      "next_step": "SSH tüneliyle (ssh -L 8765:127.0.0.1:8765 aipof-oracle-01) uzak ofisi kullanmak; ihtiyaç halinde ticari servis kimlik bilgilerini bağlamak.",
       "last_reviewed": "2026-12-02",
       "evidence": [
         "product/backend/company_os/bootstrap/readiness.py",

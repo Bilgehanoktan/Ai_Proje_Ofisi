@@ -919,6 +919,20 @@ def parse_allowed_https_domains(raw: str | None) -> frozenset[str]:
     return frozenset(domains)
 
 
+def load_allowed_https_domains_file(path_str: str | None) -> frozenset[str]:
+    """Load and validate an owner-approved HTTPS domain allowlist JSON file (fail-closed)."""
+    if not path_str or not str(path_str).strip():
+        return frozenset()
+    file_path = Path(str(path_str).strip())
+    if not file_path.exists() or not file_path.is_file():
+        raise FileNotFoundError(f"ALLOWED_HTTPS_DOMAINS_FILE_NOT_FOUND:{file_path}")
+    payload = json.loads(file_path.read_text(encoding="utf-8"))
+    raw_domains = payload.get("domains") if isinstance(payload, dict) else None
+    if not isinstance(raw_domains, list) or not all(isinstance(d, str) for d in raw_domains):
+        raise ValueError("ALLOWED_HTTPS_DOMAINS_FILE_INVALID_SCHEMA")
+    return parse_allowed_https_domains(",".join(raw_domains))
+
+
 def build_remote_production_preflight(
     ssh_host_alias: str,
     allowed_https_domains: frozenset[str],
@@ -1299,12 +1313,19 @@ def main(*, canonical_software_runner=None, supervisor_admissions=None, canonica
         help="Virgulle ayrilmis onayli harici HTTPS domain listesi (orn: docs.example.org,reg.example.gov.tr)",
     )
     parser.add_argument(
+        "--allowed-https-domains-file",
+        default="",
+        help="Sahip onayli harici HTTPS domain listesi JSON dosya yolu (orn: config/allowed-https-domains.json)",
+    )
+    parser.add_argument(
         "--remote-ssh-host",
         default="",
         help="Uzak uretim Linux sunucusu SSH host takma adi (preflight runbook dogrulamasi icin)",
     )
     args = parser.parse_args()
-    allowed_https_domains = parse_allowed_https_domains(args.allowed_https_domains)
+    allowed_https_domains = parse_allowed_https_domains(args.allowed_https_domains) | load_allowed_https_domains_file(
+        args.allowed_https_domains_file
+    )
 
     if args.remote_ssh_host:
         preflight = build_remote_production_preflight(args.remote_ssh_host, allowed_https_domains)

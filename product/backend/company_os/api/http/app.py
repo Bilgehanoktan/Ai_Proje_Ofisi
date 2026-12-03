@@ -7,8 +7,11 @@ authority_epoch ve access_audit_correlation alanlarını doğrular.
 Canlı yerel önizleme için salt-okunur WSGI/HTTP sunucu desteği sunar.
 """
 
+import base64
+import hashlib
 import html
 import json
+import re
 from pathlib import Path
 from urllib.parse import parse_qs
 from wsgiref.simple_server import make_server
@@ -37,6 +40,64 @@ STATIC_MIME_TYPES = {
     ".svg": "image/svg+xml",
     ".png": "image/png",
 }
+
+# Görev ve ilerleme sayfaları task_http.py (:8766) ile aynı dosyaları sunar; böylece
+# canlı ofisteki menü bağlantıları (:8765) kopmaz. Yol listesi sabit ve dışarıdan genişletilemez.
+TASK_PAGE_ROOT = FRONTEND_DIR / "pages" / "tasks"
+TASK_PAGE_FILES = {
+    "/tasks.js": (TASK_PAGE_ROOT / "tasks.js", "text/javascript; charset=utf-8"),
+    "/tasks.css": (TASK_PAGE_ROOT / "tasks.css", "text/css; charset=utf-8"),
+    "/progress.css": (FRONTEND_DIR / "assets" / "progress.css", "text/css; charset=utf-8"),
+}
+TASK_PAGE_HTML = TASK_PAGE_ROOT / "index.html"
+HTML_ROUTES_OFFICE = ("/", "/index.html", "/preview", "/office")
+
+_INLINE_BLOCK = re.compile(r"<(script|style)([^>]*)>(.*?)</\1>", re.DOTALL | re.IGNORECASE)
+
+
+def _inline_block_hashes(html_text: str, tag: str) -> list[str]:
+    """CSP kaynak ifadeleri: yalnız sayfada gerçekten bulunan satır içi bloklar için."""
+    sources = []
+    for name, attrs, body in _INLINE_BLOCK.findall(html_text):
+        if name.lower() != tag or "src=" in attrs.lower() or not body.strip():
+            continue
+        digest = base64.b64encode(hashlib.sha256(body.encode("utf-8")).digest()).decode("ascii")
+        sources.append(f"'sha256-{digest}'")
+    return sources
+
+
+def build_html_csp(html_text: str) -> str:
+    """unsafe-inline kullanmadan sayfa bazlı Content-Security-Policy üretir."""
+    script_src = " ".join(["'self'", *_inline_block_hashes(html_text, "script")])
+    style_src = " ".join(["'self'", *_inline_block_hashes(html_text, "style")])
+    return "; ".join(
+        [
+            "default-src 'self'",
+            f"script-src {script_src}",
+            f"style-src {style_src}",
+            "img-src 'self' data: blob:",
+            "connect-src 'self'",
+            "frame-ancestors 'none'",
+            "base-uri 'none'",
+            "form-action 'self'",
+        ]
+    )
+
+
+def _html_response(start_response, content: bytes, status: str = "200 OK") -> list[bytes]:
+    start_response(
+        status,
+        [
+            ("Content-Type", "text/html; charset=utf-8"),
+            ("Content-Length", str(len(content))),
+            ("Cache-Control", "no-cache, no-store, must-revalidate"),
+            ("Content-Security-Policy", build_html_csp(content.decode("utf-8"))),
+            ("X-Frame-Options", "DENY"),
+            ("X-Content-Type-Options", "nosniff"),
+            ("Referrer-Policy", "no-referrer"),
+        ],
+    )
+    return [content]
 
 DETAIL_RESOURCES = (
     "attempts",
@@ -553,33 +614,39 @@ def make_wsgi_app(
             if asset_resp is not None:
                 return asset_resp
 
-        if path in ("/", "/index.html", "/preview"):
+        if path in HTML_ROUTES_OFFICE:
             try:
                 content = static_view_fn(inline_assets=False).encode("utf-8")
             except TypeError:
                 content = static_view_fn().encode("utf-8")
-            start_response(
-                "200 OK",
-                [
-                    ("Content-Type", "text/html; charset=utf-8"),
-                    ("Content-Length", str(len(content))),
-                    ("Cache-Control", "no-cache, no-store, must-revalidate"),
-                ],
-            )
-            return [content]
+            return _html_response(start_response, content)
 
         if path in ("/live-events", "/preview/phaser"):
             page = LIVE_EVENTS_HTML if path == "/live-events" else PHASER_PREVIEW_HTML
-            content = page.read_bytes()
+            return _html_response(start_response, page.read_bytes())
+
+        if path == "/tasks":
+            return _html_response(start_response, TASK_PAGE_HTML.read_bytes())
+
+        if path in TASK_PAGE_FILES:
+            file_path, mime = TASK_PAGE_FILES[path]
+            body = file_path.read_bytes()
             start_response(
                 "200 OK",
                 [
-                    ("Content-Type", "text/html; charset=utf-8"),
-                    ("Content-Length", str(len(content))),
-                    ("Cache-Control", "no-cache, no-store, must-revalidate"),
+                    ("Content-Type", mime),
+                    ("Content-Length", str(len(body))),
+                    ("Cache-Control", "no-store"),
+                    ("X-Content-Type-Options", "nosniff"),
                 ],
             )
-            return [content]
+            return [body]
+
+        if path == "/api/connection":
+            # Kernel görev bağlantısı bu sunucuda yoktur; durum dürüstçe "bağlı değil" döner.
+            return _json_response(
+                start_response, {"configured": False, "execution_verified": False}
+            )
 
         if path == "/api/ceo-reports":
             qs = parse_qs(environ.get("QUERY_STRING", ""))
@@ -701,18 +768,9 @@ def make_wsgi_app(
             return _json_response(start_response, {"calibration": asdict(profile)})
 
         if path == "/progress":
-            from company_os.projections.progress import load_progress, render_progress_html
+            from company_os.projections.progress import render_progress_html
 
-            content = render_progress_html(load_progress()).encode("utf-8")
-            start_response(
-                "200 OK",
-                [
-                    ("Content-Type", "text/html; charset=utf-8"),
-                    ("Content-Length", str(len(content))),
-                    ("Cache-Control", "no-cache, no-store, must-revalidate"),
-                ],
-            )
-            return [content]
+            return _html_response(start_response, render_progress_html().encode("utf-8"))
 
         if path == "/api/status":
             from company_os.projections.preview_generator import parse_matrix_modules

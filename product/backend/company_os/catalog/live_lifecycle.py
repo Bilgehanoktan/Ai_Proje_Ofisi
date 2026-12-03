@@ -8,6 +8,7 @@ and PostgreSQL 087 tables.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import urllib.error
@@ -27,6 +28,11 @@ from company_os.catalog.memory_promotion import (
     MemoryRecord,
     ProductMemoryPromotionPipeline,
     PromotionState,
+)
+from company_os.catalog.memory_retrieval import (
+    SemanticMemoryRetriever,
+    distill_memory_lesson,
+    distill_rejection_lesson,
 )
 from company_os.projections.sse_stream import ProjectionEvent
 
@@ -93,6 +99,7 @@ class LiveMemoryAndBudgetCoordinator:
         persist_promotion: Callable[[MemoryRecord], None] | None = None,
         persist_effect: Callable[[ExternalEffectEntry], None] | None = None,
         dispatcher: Callable[[str, dict[str, Any]], dict[str, Any]] | None = None,
+        memory_retriever: SemanticMemoryRetriever | None = None,
         max_events: int = 200,
     ) -> None:
         if not isinstance(tenant_id, str) or not tenant_id.strip():
@@ -108,6 +115,7 @@ class LiveMemoryAndBudgetCoordinator:
         self._persist_promotion = persist_promotion
         self._persist_effect = persist_effect
         self._dispatcher = dispatcher or _default_loopback_webhook_dispatch
+        self._memory_retriever = memory_retriever or SemanticMemoryRetriever()
         self._lock = threading.Lock()
         self._pipeline = ProductMemoryPromotionPipeline()
         self._ledger = BudgetAndEffectLedger(
@@ -135,6 +143,39 @@ class LiveMemoryAndBudgetCoordinator:
 
     # --- MOD-012: Product memory promotion lifecycle ---
 
+    def hydrate_promotions(self, rows: list[dict[str, Any]]) -> int:
+        """Hydrate persisted company.memory_promotions rows on startup (cold-restart survival)."""
+        restored = 0
+        with self._lock:
+            for item in rows or []:
+                if not isinstance(item, dict):
+                    continue
+                tid = str(item.get("tenant_id") or "").strip()
+                if tid != self.tenant_id:
+                    continue
+                rid = str(item.get("record_id") or "").strip()
+                summary = str(item.get("summary") or "").strip()
+                digest = str(item.get("evidence_digest") or "").strip()
+                raw_state = str(item.get("state") or "").strip().upper()
+                if not rid or not summary or not digest:
+                    continue
+                try:
+                    state = PromotionState(raw_state)
+                except ValueError:
+                    continue
+                rec = MemoryRecord(
+                    tenant_id=tid,
+                    record_id=rid,
+                    summary=summary,
+                    evidence_digest=digest,
+                    state=state,
+                    verified_by=item.get("verified_by") or None,
+                    promoted_by=item.get("promoted_by") or None,
+                )
+                if self._pipeline.hydrate_record(rec):
+                    restored += 1
+        return restored
+
     def on_task_verified(self, task_record: Any) -> dict[str, Any] | None:
         """Create a CANDIDATE (and VERIFIED if independently accepted) memory record from a task."""
         verification = getattr(task_record, "verification", None)
@@ -145,12 +186,11 @@ class LiveMemoryAndBudgetCoordinator:
             return None
 
         task_id = str(getattr(task_record, "task_id", "") or "").strip()
-        title = str(getattr(task_record, "title", "") or "").strip()
         work_type = str(getattr(task_record, "work_type", "SOFTWARE") or "SOFTWARE").strip()
         verifier_id = str(verification.get("verified_by") or "INDEPENDENT_LOCAL_VERIFIER").strip()
         digest = f"sha256:{exec_result['response_sha256']}"
         record_id = f"mem-{task_id[:12]}" if task_id else f"mem-{uuid4().hex[:12]}"
-        summary = f"[{work_type}] {title} — doğrulanan ajan çıktısı"
+        summary = distill_memory_lesson(task_record)
 
         with self._lock:
             rec = self._pipeline.submit_candidate(self.tenant_id, record_id, summary, digest)
@@ -159,6 +199,36 @@ class LiveMemoryAndBudgetCoordinator:
             self._emit(
                 "MemoryCandidateVerified",
                 {"record_id": record_id, "verified_by": verifier_id},
+            )
+            snapshot = _memory_to_dict(rec)
+        self._save_promotion(rec)
+        return snapshot
+
+    def on_human_rejection(
+        self, task_record: Any, *, reason: str, verifier_source: str = "HUMAN_REJECTION_FEEDBACK"
+    ) -> dict[str, Any] | None:
+        """Capture a high-signal VERIFIED lesson candidate from a human delivery rejection."""
+        clean_reason = str(reason or "").strip()
+        if not clean_reason:
+            return None
+        task_id = str(getattr(task_record, "task_id", "") or "").strip()
+        title = str(getattr(task_record, "title", "") or "").strip()
+        work_type = str(getattr(task_record, "work_type", "SOFTWARE") or "SOFTWARE").strip()
+        role_id = str(getattr(task_record, "role_id", "EXP-01") or "EXP-01").strip()
+        record_id = f"rej-{task_id[:12]}" if task_id else f"rej-{uuid4().hex[:12]}"
+        summary = distill_rejection_lesson(
+            title=title, work_type=work_type, role_id=role_id, reason=clean_reason
+        )
+        digest = f"sha256:{hashlib.sha256(f'{task_id}:{clean_reason}'.encode('utf-8')).hexdigest()}"
+        with self._lock:
+            if (self.tenant_id, record_id) in self._pipeline._records:
+                return _memory_to_dict(self._pipeline._records[(self.tenant_id, record_id)])
+            rec = self._pipeline.submit_candidate(self.tenant_id, record_id, summary, digest)
+            self._emit("MemoryCandidateCreated", {"record_id": record_id, "work_type": work_type, "source": "HUMAN_REJECTION"})
+            rec = self._pipeline.verify(self.tenant_id, record_id, verifier_id=verifier_source)
+            self._emit(
+                "MemoryCandidateVerified",
+                {"record_id": record_id, "verified_by": verifier_source},
             )
             snapshot = _memory_to_dict(rec)
         self._save_promotion(rec)
@@ -187,8 +257,12 @@ class LiveMemoryAndBudgetCoordinator:
         self._save_promotion(rec)
         return snapshot
 
-    def promote_memory(self, *, record_id: str, approver_id: str) -> dict[str, Any]:
+    def promote_memory(
+        self, *, record_id: str, approver_id: str, summary: str | None = None
+    ) -> dict[str, Any]:
         with self._lock:
+            if summary is not None and summary.strip():
+                self._pipeline.update_summary(self.tenant_id, record_id.strip(), summary.strip())
             rec = self._pipeline.promote(self.tenant_id, record_id.strip(), approver_id.strip())
             self._emit(
                 "MemoryPromoted",
@@ -197,6 +271,25 @@ class LiveMemoryAndBudgetCoordinator:
                     "verified_by": rec.verified_by,
                     "promoted_by": rec.promoted_by,
                 },
+            )
+            snapshot = _memory_to_dict(rec)
+        self._save_promotion(rec)
+        return snapshot
+
+    def update_memory_summary(self, *, record_id: str, summary: str) -> dict[str, Any]:
+        with self._lock:
+            rec = self._pipeline.update_summary(self.tenant_id, record_id.strip(), summary.strip())
+            self._emit("MemorySummaryUpdated", {"record_id": rec.record_id})
+            snapshot = _memory_to_dict(rec)
+        self._save_promotion(rec)
+        return snapshot
+
+    def deprecate_promoted_memory(self, *, record_id: str, actor_id: str) -> dict[str, Any]:
+        with self._lock:
+            rec = self._pipeline.deprecate_promoted(self.tenant_id, record_id.strip(), actor_id.strip())
+            self._emit(
+                "MemoryDeprecated",
+                {"record_id": rec.record_id, "actor_id": actor_id.strip()},
             )
             snapshot = _memory_to_dict(rec)
         self._save_promotion(rec)
@@ -232,6 +325,30 @@ class LiveMemoryAndBudgetCoordinator:
                 _memory_to_dict(rec)
                 for rec in self._pipeline.search_promoted(self.tenant_id, query)
             ]
+
+    def retrieve_promoted_for_task(
+        self,
+        query_text: str,
+        *,
+        top_k: int = 4,
+        min_score: float | None = None,
+        work_type: str | None = None,
+        role_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """Select the most relevant PROMOTED corporate memory lessons for a task prompt."""
+        with self._lock:
+            promoted = [
+                _memory_to_dict(rec)
+                for rec in self._pipeline.list_promoted(self.tenant_id)
+            ]
+        return self._memory_retriever.select_relevant(
+            query_text,
+            promoted,
+            top_k=top_k,
+            min_score=min_score,
+            work_type=work_type,
+            role_id=role_id,
+        )
 
     def repropose_memory(
         self, *, record_id: str, summary: str, evidence_digest: str

@@ -1,13 +1,40 @@
+// Arka ucun yayınladığı adlandırılmış SSE olaylarının tek listesi. Adlandırılmış olaylar yalnız
+// addEventListener ile yakalanır; listede olmayan olay tarayıcıda sessizce düşer.
 export const SUPPORTED_SSE_EVENTS = [
+  // Kernel outbox
+  'InstallationBootstrapped',
   'ObjectiveCreated',
+  'PlanCreated',
   'TaskCreated',
   'Migration087Verified',
-  'MemoryPromoted',
-  'BudgetSettled',
+  // Ofis sunucusu ve görev kuyruğu
+  'OfficeLiveReady',
+  'OfficeTaskQueued',
   'WorkerTaskClaimed',
   'WorkerTaskAccepted',
   'WorkerTaskRejected',
   'WorkerTaskError',
+  // Ajan örnekleri ve CEO delegasyonu
+  'AgentInstanceAssigned',
+  'AgentInstanceAssignFailed',
+  'AgentInstanceReleased',
+  'CeoDelegatedSubtasks',
+  'CeoFinalReportReady',
+  'CeoRevisionDispatched',
+  // Ürün hafızası (MOD-012)
+  'MemoryCandidateCreated',
+  'MemoryCandidateVerified',
+  'MemoryPromoted',
+  'MemoryRejected',
+  'MemoryReproposed',
+  'MemoryDeprecated',
+  'MemorySummaryUpdated',
+  // Bütçe ve dış etkiler (MOD-014)
+  'BudgetSettled',
+  'ExternalEffectCommitted',
+  'ExternalEffectReverted',
+  'ExternalEffectUnknown',
+  'ExternalEffectReconciled',
 ];
 
 export function createOfficeEventStream({

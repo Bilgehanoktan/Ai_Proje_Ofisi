@@ -23,6 +23,27 @@
   --font-mono: Consolas, ui-monospace, monospace;
 }
 
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #191918;
+  --bg-muted: #1f1f1e;
+  --bg-viewport: #12171d;
+  --surface: #262624;
+  --surface-muted: #2d2d2b;
+  --ink: #ece9e4;
+  --muted: #b8b3aa;
+  --line: #3a3a37;
+  --accent: #d97757;
+  --accent-strong: #e8926f;
+  --accent-soft: #3a2a23;
+  --accent-ink: #f6c4b0;
+  --warn-bg: #3b2f1c;
+  --warn-ink: #f6d58e;
+  --danger: #e68a6b;
+  --danger-bg: #33221f;
+  --focus-ring: #f0a184;
+}
+
 * {
   box-sizing: border-box;
 }

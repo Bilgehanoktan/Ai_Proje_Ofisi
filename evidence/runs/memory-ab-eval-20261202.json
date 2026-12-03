@@ -1,0 +1,88 @@
+{
+  "evaluated_at_utc": "2026-12-02T20:56:21.755620+00:00",
+  "mode": "LIVE_OLLAMA",
+  "model": "qwen2.5-coder:3b",
+  "embedding_model": "bge-m3:latest",
+  "baseline_off": {
+    "memory_injection": false,
+    "accepted": 1,
+    "total": 3,
+    "avg_adherence_score": 0.111,
+    "tasks": [
+      {
+        "eval_id": "eval-rls",
+        "state": "REJECTED",
+        "adherence_score": 0.0,
+        "injected_memory_ids": [],
+        "injected_memory_mode": null,
+        "eval_count": 106,
+        "total_duration_ms": 1421
+      },
+      {
+        "eval_id": "eval-patch",
+        "state": "REJECTED",
+        "adherence_score": 0.0,
+        "injected_memory_ids": [],
+        "injected_memory_mode": null,
+        "eval_count": 110,
+        "total_duration_ms": 1157
+      },
+      {
+        "eval_id": "eval-qa",
+        "state": "ACCEPTED",
+        "adherence_score": 0.333,
+        "injected_memory_ids": [],
+        "injected_memory_mode": null,
+        "eval_count": 635,
+        "total_duration_ms": 6576
+      }
+    ]
+  },
+  "treatment_on": {
+    "memory_injection": true,
+    "accepted": 2,
+    "total": 3,
+    "avg_adherence_score": 0.583,
+    "tasks": [
+      {
+        "eval_id": "eval-rls",
+        "state": "ACCEPTED",
+        "adherence_score": 0.75,
+        "injected_memory_ids": [
+          "mem-rls-01",
+          "mem-qa-03",
+          "mem-patch-02"
+        ],
+        "injected_memory_mode": "bge-m3",
+        "eval_count": 283,
+        "total_duration_ms": 3046
+      },
+      {
+        "eval_id": "eval-patch",
+        "state": "ACCEPTED",
+        "adherence_score": 1.0,
+        "injected_memory_ids": [
+          "mem-patch-02",
+          "mem-qa-03",
+          "mem-rls-01"
+        ],
+        "injected_memory_mode": "bge-m3",
+        "eval_count": 768,
+        "total_duration_ms": 8050
+      },
+      {
+        "eval_id": "eval-qa",
+        "state": "REJECTED",
+        "adherence_score": 0.0,
+        "injected_memory_ids": [
+          "mem-qa-03",
+          "mem-patch-02"
+        ],
+        "injected_memory_mode": "bge-m3",
+        "eval_count": 23,
+        "total_duration_ms": 343
+      }
+    ]
+  },
+  "adherence_delta": 0.472
+}

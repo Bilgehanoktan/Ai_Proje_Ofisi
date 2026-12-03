@@ -340,6 +340,37 @@ class ProductMemoryPromotionPipeline:
         rec.promoted_by = None
         return rec
 
+    def update_summary(self, tenant_id: str, record_id: str, summary: str) -> MemoryRecord:
+        """Allow human/curator refinement of a CANDIDATE or VERIFIED lesson summary before promotion."""
+        rec = self._get_scoped(tenant_id, record_id)
+        if rec.state not in (PromotionState.CANDIDATE, PromotionState.VERIFIED):
+            raise ValueError("ONLY_PENDING_MEMORY_SUMMARY_EDITABLE")
+        cleaned = (summary or "").strip()
+        if len(cleaned) < 8 or len(cleaned) > 500:
+            raise ValueError("SUMMARY_LENGTH_8_TO_500_REQUIRED")
+        rec.summary = cleaned
+        return rec
+
+    def deprecate_promoted(self, tenant_id: str, record_id: str, actor_id: str) -> MemoryRecord:
+        """Retire a PROMOTED memory record so it is no longer injected into future tasks."""
+        rec = self._get_scoped(tenant_id, record_id)
+        if rec.state != PromotionState.PROMOTED:
+            raise ValueError("ONLY_PROMOTED_CAN_BE_DEPRECATED")
+        if not (actor_id or "").strip():
+            raise ValueError("ACTOR_ID_REQUIRED")
+        # 087 SQL schema restricts state to CANDIDATE/VERIFIED/PROMOTED/REJECTED;
+        # retiring to REJECTED preserves DB CHECK constraint and verified_by/promoted_by audit history.
+        rec.state = PromotionState.REJECTED
+        return rec
+
+    def hydrate_record(self, rec: MemoryRecord) -> bool:
+        """Restore a persisted MemoryRecord on startup without overwriting newer in-memory state."""
+        key = (rec.tenant_id, rec.record_id)
+        if key in self._records:
+            return False
+        self._records[key] = rec
+        return True
+
     def _get_scoped(self, tenant_id: str, record_id: str) -> MemoryRecord:
         key = (tenant_id, record_id)
         if key not in self._records:

@@ -11,6 +11,11 @@ import {
   submitOfficeTask,
 } from './api-client.js';
 import { ROLES, ROLE_ID_TO_SCENE_KEY, SCENE_KEY_TO_ROLE_ID, createOfficeCanvas } from './office-canvas.js';
+import {
+  buildCandidateRoleDraft,
+  buildDryRunPreview,
+  countPendingApprovals,
+} from './office-state.js';
 import { createPanelsController } from './panels.js';
 import { createOfficeEventStream } from './sse-client.js';
 
@@ -52,9 +57,9 @@ const officeCanvas = createOfficeCanvas(
 
 const panels = createPanelsController(document, {
   onSelectAgent: (agentId, switchTab) => selectAgentInstance(agentId, switchTab),
-  onMemoryAction: async (recordId, action) => {
+  onMemoryAction: async (recordId, action, extra = {}) => {
     try {
-      const ok = await sendMemoryAction(recordId, action);
+      const ok = await sendMemoryAction(recordId, action, 'OWNER_HUMAN', extra);
       if (ok) await refreshLiveOffice();
     } catch {
       // Bağlantı hatası bir sonraki yenilemede gösterilir.
@@ -111,7 +116,12 @@ function selectAgentInstance(agentId, switchTab = true) {
     document.querySelectorAll('.scene-agent').forEach((btn) => {
       btn.setAttribute('aria-pressed', String(btn.dataset.sceneAgentId === agentId));
     });
-    officeCanvas.draw(liveAgentInstances, lastSourceLabel, selectedAgentInstanceId);
+    officeCanvas.draw(
+      liveAgentInstances,
+      lastSourceLabel,
+      selectedAgentInstanceId,
+      latestOfficeSnapshot?.office_runs || [],
+    );
     const detailEl = document.getElementById('agent-detail-view');
     if (detailEl && !detailEl.hidden) {
       panels.renderAgentDetailView(found, latestOfficeSnapshot, latestArchitecturePayload);
@@ -189,6 +199,50 @@ if (motionBtn) {
   motionBtn.addEventListener('click', () => {
     officeCanvas.setReducedMotion(!officeCanvas.getReducedMotion());
     syncMotionUi();
+  });
+}
+
+const themeBtn = document.getElementById('toggle-theme');
+if (themeBtn) {
+  const applyTheme = (theme) => {
+    const isDark = theme === 'dark';
+    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+    themeBtn.setAttribute('aria-pressed', String(isDark));
+    themeBtn.textContent = isDark ? 'Tema: Koyu' : 'Tema: Açık';
+    try {
+      localStorage.setItem('aipof_theme', isDark ? 'dark' : 'light');
+    } catch {
+      // Yerel depolama kapalıysa yalnız oturum içi uygulanır.
+    }
+  };
+  let savedTheme = 'light';
+  try {
+    savedTheme = localStorage.getItem('aipof_theme') || 'light';
+  } catch {
+    savedTheme = 'light';
+  }
+  applyTheme(savedTheme);
+  themeBtn.addEventListener('click', () => {
+    applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+    officeCanvas.draw(
+      liveAgentInstances.length ? liveAgentInstances : null,
+      lastSourceLabel,
+      selectedAgentInstanceId,
+      latestOfficeSnapshot?.office_runs || [],
+    );
+  });
+}
+
+const privacyMaskBtn = document.getElementById('toggle-privacy-mask');
+if (privacyMaskBtn) {
+  const applyMask = (on) => {
+    document.body.classList.toggle('privacy-mask', Boolean(on));
+    privacyMaskBtn.setAttribute('aria-pressed', String(Boolean(on)));
+    privacyMaskBtn.textContent = on ? 'Maske: Açık' : 'Maske: Kapalı';
+  };
+  applyMask(false);
+  privacyMaskBtn.addEventListener('click', () => {
+    applyMask(!document.body.classList.contains('privacy-mask'));
   });
 }
 
@@ -355,16 +409,8 @@ export async function refreshLiveOffice() {
       panels.renderMemoryPromotions(d.memory_promotions, Boolean(d.lifecycle_enabled));
     }
     if (d.budget) panels.renderBudgetAndEffects(d.budget, d.external_effects || []);
-    const pendingPromotions = Array.isArray(d.memory_promotions)
-      ? d.memory_promotions.filter((m) => m.state === 'VERIFIED').length
-      : 0;
-    const unknownEffects = Array.isArray(d.external_effects)
-      ? d.external_effects.filter((e) => e.status === 'UNKNOWN').length
-      : 0;
-    const pendingHumanDeliveries = Array.isArray(d.office_runs)
-      ? d.office_runs.filter((r) => r.state === 'WAITING_HUMAN').length
-      : 0;
-    panels.renderApprovalsBadge(pendingPromotions + unknownEffects + pendingHumanDeliveries);
+    const approvalCounts = countPendingApprovals(d);
+    panels.renderApprovalsBadge(approvalCounts.total);
     if (d.ceo_improvement) {
       latestKaizenSnapshot = d.ceo_improvement;
       panels.renderCeoImprovement(d.ceo_improvement, taskCommandEnabled);
@@ -388,7 +434,7 @@ export async function refreshLiveOffice() {
     panels.renderNavKpi({
       acceptedTasks: Number.isInteger(ct.accepted_tasks) ? ct.accepted_tasks : null,
       totalTasks: Number.isInteger(ct.tasks) ? ct.tasks : null,
-      pendingApprovals: pendingPromotions + unknownEffects,
+      pendingApprovals: approvalCounts.total,
       availableBudget: Number(d.budget?.available_minor),
     });
     if (detailViewEl && !detailViewEl.hidden) {
@@ -403,7 +449,7 @@ export async function refreshLiveOffice() {
         selectedAgentInstanceId = agents[0]?.agent_instance_id ?? null;
       }
       panels.renderAgentInstancesList(agents, selectedAgentInstanceId);
-      officeCanvas.draw(agents, sourceLabel, selectedAgentInstanceId);
+      officeCanvas.draw(agents, sourceLabel, selectedAgentInstanceId, d.office_runs || []);
     });
 
     const badge = document.getElementById('mode-badge');
@@ -462,6 +508,75 @@ export async function refreshLiveOffice() {
   } finally {
     officeSnapshotPending = false;
   }
+}
+
+const workTypeSelect = document.getElementById('office-task-work-type');
+const readPathField = document.getElementById('office-task-read-path-field');
+function syncReadPathVisibility() {
+  if (!readPathField || !workTypeSelect) return;
+  const isResearch = workTypeSelect.value === 'RESEARCH';
+  readPathField.hidden = !isResearch;
+  const input = document.getElementById('office-task-read-path');
+  if (input && !isResearch) input.value = '';
+}
+if (workTypeSelect) {
+  workTypeSelect.addEventListener('change', syncReadPathVisibility);
+  syncReadPathVisibility();
+}
+
+const dryRunBtn = document.getElementById('office-task-dry-run');
+const dryRunBox = document.getElementById('office-dry-run-preview');
+if (dryRunBtn && dryRunBox) {
+  dryRunBtn.addEventListener('click', () => {
+    const preview = buildDryRunPreview({
+      title: document.getElementById('office-task-title')?.value || '',
+      workType: document.getElementById('office-task-work-type')?.value || 'SOFTWARE',
+      roleId: document.getElementById('office-task-role')?.value || 'MGR-01',
+    });
+    dryRunBox.replaceChildren();
+    const head = document.createElement('strong');
+    head.textContent = `0-Token Akış Simülasyonu (${preview.roleId} · ${preview.workType}) — Kernel yazımı yok`;
+    const list = document.createElement('ol');
+    list.className = 'dry-run-steps';
+    for (const step of preview.steps) {
+      const li = document.createElement('li');
+      li.textContent = `${step.label} — ${step.detail}`;
+      list.append(li);
+    }
+    dryRunBox.append(head, list);
+    dryRunBox.hidden = false;
+  });
+}
+
+const wizForm = document.getElementById('role-wizard-form');
+const wizOutput = document.getElementById('wiz-output');
+const wizMeta = document.getElementById('wiz-meta');
+const wizCopyBtn = document.getElementById('wiz-copy-btn');
+if (wizForm && wizOutput) {
+  wizForm.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const draft = buildCandidateRoleDraft({
+      roleId: document.getElementById('wiz-role-id')?.value,
+      roleTitle: document.getElementById('wiz-role-title')?.value,
+      examples: document.getElementById('wiz-examples')?.value,
+      ioScope: document.getElementById('wiz-io')?.value,
+      outputFormat: document.getElementById('wiz-format')?.value,
+      forbidden: document.getElementById('wiz-forbidden')?.value,
+      approvals: document.getElementById('wiz-approvals')?.value,
+    });
+    wizOutput.textContent = draft.markdown;
+    wizOutput.hidden = false;
+    if (wizMeta) wizMeta.textContent = `${draft.roleId} · ${draft.lineCount}/60 satır · ${draft.status}`;
+    if (wizCopyBtn) wizCopyBtn.hidden = false;
+  });
+  wizCopyBtn?.addEventListener('click', () => {
+    if (navigator?.clipboard?.writeText) {
+      navigator.clipboard.writeText(wizOutput.textContent || '').then(() => {
+        wizCopyBtn.textContent = 'Kopyalandı';
+        setTimeout(() => { wizCopyBtn.textContent = 'Taslağı Kopyala'; }, 1500);
+      }).catch(() => {});
+    }
+  });
 }
 
 const taskForm = document.getElementById('office-task-form');
@@ -592,6 +707,32 @@ if (kaizenEvalBtn) {
       // Sessiz; bir sonraki yenilemede güncellenir.
     } finally {
       kaizenEvalBtn.disabled = !taskCommandEnabled;
+    }
+  });
+}
+
+const kaizenLimitInput = document.getElementById('kaizen-limit-input');
+if (kaizenLimitInput) {
+  kaizenLimitInput.addEventListener('change', async () => {
+    if (!taskCommandEnabled) return;
+    const parsed = Number.parseInt(kaizenLimitInput.value, 10);
+    const clamped = Number.isFinite(parsed) ? Math.min(50, Math.max(1, parsed)) : 10;
+    kaizenLimitInput.value = String(clamped);
+    kaizenLimitInput.disabled = true;
+    try {
+      const { ok, data } = await sendCeoImprovementAction({
+        action: 'set_max_auto_dispatches',
+        max_auto_dispatches: clamped,
+      });
+      if (ok && data?.result) {
+        latestKaizenSnapshot = data.result;
+        panels.renderCeoImprovement(data.result, taskCommandEnabled);
+        await refreshLiveOffice();
+      }
+    } catch {
+      // Sessiz; bir sonraki yenilemede güncellenir.
+    } finally {
+      kaizenLimitInput.disabled = !taskCommandEnabled;
     }
   });
 }

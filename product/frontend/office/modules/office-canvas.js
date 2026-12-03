@@ -1,3 +1,4 @@
+import { deriveAgentSubstep } from './office-state.js';
 import { mountPhaserFloor } from './phaser-scene.js';
 
 export const ROLES = {
@@ -149,38 +150,89 @@ export function createOfficeCanvas(canvasEl, hotspotsEl, { onSelectRole, onSelec
     }
   }
 
+  function isDarkStudio() {
+    return typeof document !== 'undefined' && document.documentElement?.getAttribute('data-theme') === 'dark';
+  }
+
+  function drawPlant(px, py) {
+    box(px - 6, py + 4, 12, 10, 3, '#9a6b4c', '#6e4932');
+    ctx.beginPath();
+    ctx.arc(px, py, 9, 0, Math.PI * 2);
+    ctx.fillStyle = '#2d7a5b';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(px - 5, py - 3, 5, 0, Math.PI * 2);
+    ctx.arc(px + 5, py - 2, 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#3da378';
+    ctx.fill();
+  }
+
+  function drawDeskCluster(role, accent, runningCount) {
+    const deskY = role.y + role.h - 42;
+    const deskW = Math.min(148, role.w - 76);
+    const deskX = role.x + Math.round((role.w - deskW) / 2);
+    const screenColor = runningCount > 0 ? '#34d399' : accent + '99';
+    // Çalışma masası gövdesi ve yumuşak gölge
+    box(deskX + 3, deskY + 5, deskW, 24, 6, '#060c1799');
+    box(deskX, deskY, deskW, 24, 6, isDarkStudio() ? '#3b322b' : '#2a3d55', accent + '55');
+    // Çift monitör + klavye
+    const monX = deskX + Math.round(deskW / 2) - 24;
+    box(monX, deskY + 4, 22, 11, 3, '#0b1322', screenColor);
+    box(monX + 26, deskY + 4, 22, 11, 3, '#0b1322', screenColor);
+    if (runningCount > 0) {
+      box(monX + 3, deskY + 7, 16, 4, 2, '#34d399cc');
+      box(monX + 29, deskY + 7, 16, 4, 2, '#60a5facc');
+    }
+    box(deskX + Math.round(deskW / 2) - 14, deskY + 18, 28, 3, 1.5, '#cbd5e166');
+    // Köşe ofis bitkisi
+    drawPlant(role.x + 22, role.y + role.h - 24);
+  }
+
   function drawRoom(key, role, colors, count, runningCount) {
     const { x, y, w, h } = role;
     const [surface, accent] = colors;
+    const dark = isDarkStudio();
+    const roomBg = dark ? '#242220' : surface;
+    const roomAccent = dark && key === 'orchestrator' ? '#d97757' : accent;
     box(x + 4, y + 9, w, h, 16, '#080f1e');
-    box(x, y + 5, w, h, 16, '#263950');
+    box(x, y + 5, w, h, 16, dark ? '#34302c' : '#263950');
     box(
       x,
       y,
       w,
       h,
       16,
-      surface,
-      runningCount > 0 ? '#34d399aa' : accent + '55',
-      runningCount > 0 ? 2 : 1,
+      roomBg,
+      runningCount > 0 ? '#34d399cc' : roomAccent + '66',
+      runningCount > 0 ? 2.5 : 1.2,
     );
-    box(x + 22, y + 20, 42, 42, 10, accent + '22');
-    text(role.icon, x + 31, y + 49, 24, accent, 650);
+    // Zemin parke / karo çizgileri
+    ctx.strokeStyle = dark ? '#ffffff0a' : '#ffffff08';
+    ctx.lineWidth = 1;
+    for (let gx = x + 36; gx < x + w - 12; gx += 36) {
+      ctx.beginPath();
+      ctx.moveTo(gx, y + 92);
+      ctx.lineTo(gx, y + h - 10);
+      ctx.stroke();
+    }
+    box(x + 22, y + 20, 42, 42, 10, roomAccent + '26');
+    text(role.icon, x + 31, y + 49, 24, roomAccent, 650);
     text(role.name, x + 74, y + 46, 24, '#f5f8ff', 650, w - 156);
-    text(role.zoneId, x + 75, y + 64, 11, '#9fb5d5', 600);
+    text(role.zoneId, x + 75, y + 64, 11, dark ? '#b8b3aa' : '#9fb5d5', 600);
     const subLabel =
       count === null
         ? 'Örnek çalışma alanı'
         : runningCount > 0
           ? `${count} ajan · ● ${runningCount} çalışıyor`
           : `${count} ajan kaydı`;
-    text(subLabel, x + 23, y + 86, 15, runningCount > 0 ? '#6ee7b7' : accent, 600, w - 46);
-    drawStationAccessory(key, role, accent);
+    text(subLabel, x + 23, y + 86, 15, runningCount > 0 ? '#6ee7b7' : roomAccent, 600, w - 46);
+    drawStationAccessory(key, role, roomAccent);
+    drawDeskCluster(role, roomAccent, runningCount);
 
     // Door portal indicator on corridor edge (DEC-28C §2.4)
     const doorX = x + Math.round(w / 2) - 22;
     const doorY = key === 'qa' ? y - 3 : y + h - 3;
-    box(doorX, doorY, 44, 6, 3, '#38bdf8cc');
+    box(doorX, doorY, 44, 6, 3, runningCount > 0 ? '#34d399ee' : '#38bdf8cc');
   }
 
   function matchesFilter(agent) {
@@ -189,11 +241,17 @@ export function createOfficeCanvas(canvasEl, hotspotsEl, { onSelectRole, onSelec
     return true;
   }
 
-  function renderRoomAgents(key, agents, selectedId) {
+  function renderRoomAgents(key, agents, selectedId, runs = []) {
     const row = agentRows.get(key);
     const visible = agents.slice(0, 4);
     const signature = JSON.stringify(
-      visible.map((agent) => [agent.agent_instance_id, agent.display_name, agent.state, sceneFilter]),
+      visible.map((agent) => [
+        agent.agent_instance_id,
+        agent.display_name,
+        agent.state,
+        deriveAgentSubstep(agent, runs),
+        sceneFilter,
+      ]),
     );
     if (row.dataset.signature !== signature) {
       const focusedId = row.contains(document.activeElement)
@@ -202,6 +260,7 @@ export function createOfficeCanvas(canvasEl, hotspotsEl, { onSelectRole, onSelec
       row.replaceChildren();
       for (const agent of visible) {
         const badge = STATE_BADGE_MAP[agent.state] || STATE_BADGE_MAP.IDLE;
+        const substep = deriveAgentSubstep(agent, runs);
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'scene-agent';
@@ -222,9 +281,15 @@ export function createOfficeCanvas(canvasEl, hotspotsEl, { onSelectRole, onSelec
           .toLocaleUpperCase('tr-TR');
         const name = document.createElement('span');
         name.className = 'scene-agent-name';
-        name.textContent = `${badge.sym} ${agent.display_name}${agent.state === 'RUNNING' ? ' · Çalışıyor' : agent.state === 'STALE' ? ' · Güncel değil' : ''}`;
-        button.title = `${agent.display_name} (${agent.role_id}) — ${badge.text}`;
+        name.textContent = `${badge.sym} ${agent.display_name}`;
+        button.title = `${agent.display_name} (${agent.role_id}) — ${badge.text}${substep ? ` · ${substep}` : ''}`;
         button.append(avatar, name);
+        if (substep) {
+          const stepEl = document.createElement('span');
+          stepEl.className = 'scene-agent-step';
+          stepEl.textContent = substep;
+          button.append(stepEl);
+        }
         button.addEventListener('click', () => onSelectAgent(agent.agent_instance_id));
         row.append(button);
         if (agent.agent_instance_id === focusedId) button.focus({ preventScroll: true });
@@ -236,31 +301,33 @@ export function createOfficeCanvas(canvasEl, hotspotsEl, { onSelectRole, onSelec
     }
   }
 
-  function drawScene(agents = null, footerText = '', selectedId = null) {
+  function drawScene(agents = null, footerText = '', selectedId = null, runs = []) {
     currentSelectedId = selectedId;
+    const dark = isDarkStudio();
     const background = ctx.createLinearGradient(0, 0, 1100, 720);
-    background.addColorStop(0, '#13263f');
-    background.addColorStop(1, '#0a1426');
+    background.addColorStop(0, dark ? '#1c1a18' : '#13263f');
+    background.addColorStop(1, dark ? '#11100f' : '#0a1426');
     ctx.fillStyle = background;
     ctx.fillRect(0, 0, 1100, 720);
 
-    ctx.fillStyle = '#97b7e220';
+    ctx.fillStyle = dark ? '#d977571f' : '#97b7e220';
     for (let y = 16; y < 720; y += 24) {
       for (let x = 16; x < 1100; x += 24) ctx.fillRect(x, y, 1.5, 1.5);
     }
 
     // Floor shell + North wall elevation + 3 architectural windows (DEC-28C §3)
-    box(42, 48, 1004, 604, 24, '#101c30', '#354560');
-    box(42, 48, 1004, 24, 12, '#1e324d', '#476184');
+    box(42, 48, 1004, 604, 24, dark ? '#181716' : '#101c30', dark ? '#3a3733' : '#354560');
+    box(42, 48, 1004, 24, 12, dark ? '#2a2623' : '#1e324d', dark ? '#524b44' : '#476184');
     for (const wx of [135, 478, 815]) {
-      box(wx, 52, 136, 14, 4, '#7dd3fc44', '#93c5fd88');
+      box(wx, 52, 136, 14, 4, dark ? '#f59e0b38' : '#7dd3fc44', dark ? '#fbbf2477' : '#93c5fd88');
     }
 
     // Main horizontal walkable corridor (F1-COR) & vertical connectors (F1-VL / F1-VR)
-    box(58, 336, 972, 60, 10, '#15263d', '#2b4260');
-    box(350, 84, 15, 533, 4, '#15263d');
-    box(733, 84, 14, 533, 4, '#15263d');
-    text('ANA KORİDOR · F1-COR (Ortak Geçiş)', 428, 372, 14, '#9fb5d5', 600);
+    box(58, 336, 972, 60, 10, dark ? '#201e1c' : '#15263d', dark ? '#3f3a35' : '#2b4260');
+    box(76, 365, 936, 2, 1, dark ? '#d9775744' : '#38bdf833');
+    box(350, 84, 15, 533, 4, dark ? '#201e1c' : '#15263d');
+    box(733, 84, 14, 533, 4, dark ? '#201e1c' : '#15263d');
+    text('ANA KORİDOR · F1-COR (Ortak Geçiş)', 428, 372, 14, dark ? '#c8c2b8' : '#9fb5d5', 600);
 
     for (const [key, role] of Object.entries(ROLES)) {
       const roomAgents = agents?.filter((agent) => ROLE_ID_TO_SCENE_KEY[agent.role_id] === key);
@@ -268,7 +335,7 @@ export function createOfficeCanvas(canvasEl, hotspotsEl, { onSelectRole, onSelec
         ? roomAgents.filter((agent) => agent.state === 'RUNNING').length
         : 0;
       drawRoom(key, role, palette[key], roomAgents?.length ?? null, runningCount);
-      renderRoomAgents(key, roomAgents ?? [], selectedId);
+      renderRoomAgents(key, roomAgents ?? [], selectedId, runs);
     }
 
     // Passive Reserve (F1-EXP — closed door)

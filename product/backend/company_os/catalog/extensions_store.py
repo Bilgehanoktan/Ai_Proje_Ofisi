@@ -131,7 +131,8 @@ class Extensions087Store:
                 (tenant_id, record_id, summary, evidence_digest, state, verified_by, promoted_by)
             VALUES (%s::uuid, %s, %s, %s, %s, %s, %s)
             ON CONFLICT (tenant_id, record_id) DO UPDATE
-                SET state = EXCLUDED.state,
+                SET summary = EXCLUDED.summary,
+                    state = EXCLUDED.state,
                     verified_by = EXCLUDED.verified_by,
                     promoted_by = EXCLUDED.promoted_by
             RETURNING tenant_id::text, record_id, summary, evidence_digest, state, verified_by, promoted_by

@@ -1,4 +1,5 @@
 import { ROLES, ROLE_ID_TO_SCENE_KEY } from './office-canvas.js';
+import { RUN_STATE_LABELS, deriveAgentSubstep } from './office-state.js';
 
 export const AGENT_STATE_LABELS = {
   IDLE: 'Boşta (IDLE)',
@@ -65,6 +66,8 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
 
   function renderLiveList(container, items, emptyText) {
     if (!container) return;
+    const prevUl = container.querySelector('ul.live-list');
+    const prevScrollTop = prevUl ? prevUl.scrollTop : 0;
     container.replaceChildren();
     if (!items.length) {
       const p = doc.createElement('p');
@@ -84,6 +87,7 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
       ul.append(li);
     });
     container.append(ul);
+    ul.scrollTop = prevScrollTop;
   }
 
   function renderAgentContext(agent) {
@@ -183,8 +187,10 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
       btn.setAttribute('aria-pressed', String(a.agent_instance_id === selectedId));
       btn.append(doc.createTextNode(`${a.display_name} (${a.role_id})`));
       const small = doc.createElement('small');
+      const substep = deriveAgentSubstep(a, lastRuns);
+      const stepPart = substep ? ` · ${substep}` : '';
       const taskPart = a.state === 'RUNNING' && a.active_task_title ? ` · Görev: ${a.active_task_title}` : '';
-      small.textContent = `${AGENT_STATE_LABELS[a.state] || a.state}${taskPart} · id=${a.agent_instance_id.slice(0, 8)}`;
+      small.textContent = `${AGENT_STATE_LABELS[a.state] || a.state}${stepPart}${taskPart} · id=${a.agent_instance_id.slice(0, 8)}`;
       btn.append(small);
       btn.addEventListener('click', () => onSelectAgent(a.agent_instance_id, true));
       list.append(btn);
@@ -350,14 +356,7 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
       return;
     }
     box.querySelector(':scope > p')?.remove();
-    const stateLabels = new Map([
-      ['QUEUED', 'Kuyrukta'],
-      ['BLOCKED', 'Engellendi'],
-      ['RUNNING', 'Çalışıyor'],
-      ['ACCEPTED', 'Kabul edildi'],
-      ['REJECTED', 'Reddedildi'],
-      ['ERROR', 'Hata'],
-    ]);
+    const stateLabels = RUN_STATE_LABELS;
     visibleRuns.forEach((run, index) => {
       let card = cards.get(run.task_id);
       if (!card) {
@@ -566,6 +565,8 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
   function renderMemoryPromotions(items, enabled) {
     const box = doc.getElementById('memory-promotions-body');
     if (!box) return;
+    const prevUl = box.querySelector('ul.live-list');
+    const prevScrollTop = prevUl ? prevUl.scrollTop : 0;
     box.replaceChildren();
     if (!Array.isArray(items) || !items.length) {
       const p = doc.createElement('p');
@@ -573,9 +574,13 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
       box.append(p);
       return;
     }
+    const stateOrder = { VERIFIED: 0, PROMOTED: 1, REJECTED: 2 };
+    const ordered = [...items].sort(
+      (a, b) => (stateOrder[a?.state] ?? 9) - (stateOrder[b?.state] ?? 9),
+    );
     const ul = doc.createElement('ul');
     ul.className = 'live-list';
-    items.forEach((m) => {
+    ordered.forEach((m) => {
       const li = doc.createElement('li');
       const strong = doc.createElement('strong');
       strong.textContent = `[${m.state}] ${m.record_id}`;
@@ -583,24 +588,41 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
       small.textContent = `${m.summary} · doğrulayan=${m.verified_by || '-'} · terfi=${m.promoted_by || '-'}`;
       li.append(strong, small);
       if (enabled && m.state === 'VERIFIED') {
+        const editInput = doc.createElement('input');
+        editInput.type = 'text';
+        editInput.className = 'memory-summary-input';
+        editInput.value = m.summary || '';
+        editInput.maxLength = 500;
+        editInput.setAttribute('aria-label', `${m.record_id} ders özeti`);
         const bar = doc.createElement('div');
         bar.className = 'mini-actions';
         const okBtn = doc.createElement('button');
         okBtn.type = 'button';
         okBtn.className = 'mini-btn ok';
         okBtn.textContent = 'Terfi Et (PROMOTED)';
-        okBtn.addEventListener('click', () => onMemoryAction(m.record_id, 'promote'));
+        okBtn.addEventListener('click', () => onMemoryAction(m.record_id, 'promote', { summary: editInput.value.trim() }));
         const noBtn = doc.createElement('button');
         noBtn.type = 'button';
         noBtn.className = 'mini-btn warn';
         noBtn.textContent = 'Reddet';
         noBtn.addEventListener('click', () => onMemoryAction(m.record_id, 'reject'));
         bar.append(okBtn, noBtn);
+        li.append(editInput, bar);
+      } else if (enabled && m.state === 'PROMOTED') {
+        const bar = doc.createElement('div');
+        bar.className = 'mini-actions';
+        const depBtn = doc.createElement('button');
+        depBtn.type = 'button';
+        depBtn.className = 'mini-btn warn';
+        depBtn.textContent = 'Emekliye Ayır';
+        depBtn.addEventListener('click', () => onMemoryAction(m.record_id, 'deprecate'));
+        bar.append(depBtn);
         li.append(bar);
       }
       ul.append(li);
     });
     box.append(ul);
+    ul.scrollTop = prevScrollTop;
   }
 
   function renderApprovalsBadge(pendingCount) {
@@ -638,6 +660,7 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
     const bar = doc.createElement('div');
     bar.className = 'budget-bar';
     bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-label', 'Bütçe kullanımı');
     bar.setAttribute('aria-valuemin', '0');
     bar.setAttribute('aria-valuemax', String(limit));
     bar.setAttribute('aria-valuenow', String(spent + held));
@@ -721,14 +744,22 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
     const subEl = doc.getElementById('kaizen-summary-sub');
     const evalBtn = doc.getElementById('kaizen-evaluate-btn');
     const autoBtn = doc.getElementById('kaizen-auto-btn');
+    const limitInput = doc.getElementById('kaizen-limit-input');
     if (!listBox) return;
 
     if (evalBtn) evalBtn.disabled = !commandEnabled;
+    if (limitInput) {
+      limitInput.disabled = !commandEnabled;
+      const maxAutoVal = Number(snapshot?.max_auto_dispatches || 10);
+      if (doc.activeElement !== limitInput && Number.isFinite(maxAutoVal)) {
+        limitInput.value = String(maxAutoVal);
+      }
+    }
     if (autoBtn) {
       autoBtn.disabled = !commandEnabled;
       const autoOn = Boolean(snapshot?.auto_kaizen_enabled);
       const used = Number(snapshot?.auto_dispatched_count || 0);
-      const maxAuto = Number(snapshot?.max_auto_dispatches || 3);
+      const maxAuto = Number(snapshot?.max_auto_dispatches || 10);
       autoBtn.setAttribute('aria-pressed', String(autoOn));
       autoBtn.classList.toggle('ok', autoOn);
       autoBtn.textContent = autoOn ? `Oto-Kaizen: Açık (${used}/${maxAuto})` : 'Oto-Kaizen: Kapalı';
@@ -751,9 +782,12 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
     if (subEl) {
       const openCount = Number(snapshot.open_proposals_count || 0);
       const dispCount = Number(snapshot.dispatched_proposals_count || 0);
+      const errNote = snapshot.last_auto_dispatch_error
+        ? ` · Son Oto-Kaizen Hatası: ${snapshot.last_auto_dispatch_error}`
+        : '';
       subEl.textContent =
         `Kabul: ${m.accepted_runs || 0}/${m.total_runs || 0} · Hata/Red: ${m.failed_runs || 0} · `
-        + `Bekleyen Terfi: ${m.pending_promotions || 0} · Açık Öneri: ${openCount} · Başlatılan Kaizen: ${dispCount}`;
+        + `Bekleyen Terfi: ${m.pending_promotions || 0} · Açık Öneri: ${openCount} · Başlatılan Kaizen: ${dispCount}${errNote}`;
     }
 
     const proposals = Array.isArray(snapshot.proposals)

@@ -42,12 +42,16 @@ from company_os.catalog.memory_promotion import (  # noqa: E402
     MemoryRecord,
     build_default_087_catalog_entries,
 )
+from company_os.catalog.memory_retrieval import SemanticMemoryRetriever  # noqa: E402
 from company_os.engine.ollama_adapter import (  # noqa: E402
+    DEFAULT_EMBEDDING_MODEL,
+    DEFAULT_LOCAL_FALLBACK_MODELS,
     DEFAULT_OLLAMA_BASE_URL,
     DEFAULT_OLLAMA_MODEL,
     LOCAL_OLLAMA_MODEL_PROFILES,
     OllamaClient,
     ensure_local_ollama_running,
+    select_model_for_role,
 )
 from company_os.projections.sse_stream import OfficeEventReplay, ProjectionEvent  # noqa: E402
 from company_os.runtime.agent_instances import AgentInstanceRecord, AgentInstanceRegistry  # noqa: E402
@@ -59,6 +63,7 @@ from company_os.runtime.live_task_runner import (  # noqa: E402
     LiveOfficeTaskRunner,
     OfficeTaskCommitUnconfirmed,
     OfficeTaskRecord,
+    OfficeTaskValidationError,
 )
 from company_os.workflows.templates import TEMPLATES, WorkType  # noqa: E402
 
@@ -645,7 +650,8 @@ sql = (
     "(tenant_id, record_id, summary, evidence_digest, state, verified_by, promoted_by) "
     "VALUES (:'tid'::uuid, :'rid', :'summary', :'dig', :'st', NULLIF(:'vby', ''), NULLIF(:'pby', '')) "
     "ON CONFLICT (tenant_id, record_id) DO UPDATE SET "
-    "state = EXCLUDED.state, verified_by = EXCLUDED.verified_by, promoted_by = EXCLUDED.promoted_by; "
+    "summary = EXCLUDED.summary, state = EXCLUDED.state, "
+    "verified_by = EXCLUDED.verified_by, promoted_by = EXCLUDED.promoted_by; "
     "COMMIT;"
 )
 
@@ -667,6 +673,41 @@ res = subprocess.run(
 if res.returncode != 0:
     raise RuntimeError(res.stderr.strip())
 print(json.dumps({'saved': True}))
+"""
+
+WSL_LIST_MEMORY_PROMOTIONS_PY = """
+import json, subprocess, sys
+from pathlib import Path
+
+payload = json.loads(sys.stdin.read())
+pg = Path('/var/lib/ai-proje-ofisi-dbtest/binary/usr')
+pgbin = pg / 'lib/postgresql/18/bin'
+env = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LD_LIBRARY_PATH': str(pg / 'lib/x86_64-linux-gnu')}
+sock = '/var/lib/ai-proje-ofisi-local/socket'
+
+sql = (
+    "SELECT set_config('app.tenant_id', :'tid', false); "
+    "SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM ("
+    "  SELECT tenant_id::text, record_id, summary, evidence_digest, state, verified_by, promoted_by "
+    "  FROM company.memory_promotions "
+    "  WHERE tenant_id = :'tid'::uuid "
+    "  ORDER BY created_at ASC, record_id ASC"
+    ") t;"
+)
+
+res = subprocess.run(
+    [
+        '/usr/sbin/runuser', '-u', 'aipof-dbtest', '--', str(pgbin / 'psql'),
+        '-X', '-h', sock, '-p', '55490', '-d', 'ai_proje_ofisi', '-Atq', '-v', 'ON_ERROR_STOP=1',
+        '-v', f"tid={payload['tenant_id']}",
+        '-f', '-',
+    ],
+    input=sql, text=True, capture_output=True, env=env, timeout=15
+)
+if res.returncode != 0:
+    raise RuntimeError(res.stderr.strip())
+lines = [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
+print(lines[-1] if lines else '[]')
 """
 
 WSL_UPSERT_EXTERNAL_EFFECT_PY = """
@@ -822,7 +863,7 @@ else:
     result = subprocess.run(
         ['wsl', '-d', distro, '--exec', '/usr/sbin/runuser', '-u', 'aipof-dbtest',
          '--', 'python3', '-c', script],
-        input=json.dumps(payload), text=True, capture_output=True, timeout=12,
+        input=json.dumps(payload), text=True, encoding="utf-8", capture_output=True, timeout=12,
     )
     if result.returncode:
         raise RuntimeError('KERNEL_RESEARCH_READBACK_UNAVAILABLE')
@@ -843,6 +884,8 @@ class WslCatalog087Adapter:
                 "wsl",
                 "-d",
                 self.distro,
+                "-u",
+                "root",
                 "--",
                 "setpriv",
                 "--reuid=aipof-dbtest",
@@ -855,6 +898,7 @@ class WslCatalog087Adapter:
             input=wire,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=15,
         )
         if res.returncode != 0:
@@ -994,6 +1038,7 @@ def ensure_wsl_services(distro: str = "Ubuntu-E") -> dict[str, str]:
         ["wsl", "-d", distro, "-u", "root", "--", "python3", "-c", WSL_BOOT_PY],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=45,
     )
     if res.returncode != 0:
@@ -1016,6 +1061,7 @@ def fetch_live_office_snapshot(distro: str = "Ubuntu-E") -> dict:
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=15,
         )
         if res.returncode != 0:
@@ -1088,6 +1134,7 @@ def _persist_submission_via_wsl_kernel(
             input=wire,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=30,
         )
 
@@ -1161,6 +1208,7 @@ def _persist_validation_to_wsl_pg087(distro: str, record: OfficeTaskRecord) -> N
         input=wire,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=15,
     )
 
@@ -1186,6 +1234,7 @@ def _persist_memory_promotion_to_wsl_pg087(distro: str, rec: MemoryRecord) -> No
         input=wire,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=15,
     )
 
@@ -1202,6 +1251,7 @@ def _persist_agent_instance_to_wsl_pg088(
         input=wire,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=15,
     )
 
@@ -1225,8 +1275,34 @@ def _persist_external_effect_to_wsl_pg087(distro: str, entry: ExternalEffectEntr
         input=wire,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=15,
     )
+
+
+def _load_memory_promotions_from_wsl_pg087(distro: str, tenant_id: str) -> list[dict]:
+    """Hydrate existing 087 company.memory_promotions rows from WSL PostgreSQL on startup."""
+    if sys.platform != "win32":
+        return []
+    wire = json.dumps({"tenant_id": tenant_id}, ensure_ascii=False)
+    try:
+        res = subprocess.run(
+            ["wsl", "-d", distro, "-u", "root", "--", "python3", "-c", WSL_LIST_MEMORY_PROMOTIONS_PY],
+            input=wire,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if res.returncode != 0:
+        return []
+    try:
+        parsed = json.loads((res.stdout or "[]").strip() or "[]")
+    except json.JSONDecodeError:
+        return []
+    return parsed if isinstance(parsed, list) else []
 
 
 def dispatch_memory_action(coordinator: LiveMemoryAndBudgetCoordinator, payload: dict) -> dict:
@@ -1234,8 +1310,22 @@ def dispatch_memory_action(coordinator: LiveMemoryAndBudgetCoordinator, payload:
     action = str(payload.get("action") or "").strip().lower()
     record_id = str(payload.get("record_id") or "").strip()
     if action == "promote":
+        raw_summary = payload.get("summary")
+        summary = str(raw_summary).strip() if isinstance(raw_summary, str) and raw_summary.strip() else None
         return coordinator.promote_memory(
-            record_id=record_id, approver_id=str(payload.get("actor_id") or "OWNER_HUMAN")
+            record_id=record_id,
+            approver_id=str(payload.get("actor_id") or "OWNER_HUMAN"),
+            summary=summary,
+        )
+    if action == "update_summary":
+        return coordinator.update_memory_summary(
+            record_id=record_id,
+            summary=str(payload.get("summary") or ""),
+        )
+    if action == "deprecate":
+        return coordinator.deprecate_promoted_memory(
+            record_id=record_id,
+            actor_id=str(payload.get("actor_id") or "OWNER_HUMAN"),
         )
     if action == "verify":
         return coordinator.verify_candidate(
@@ -1348,6 +1438,7 @@ def main(*, canonical_software_runner=None, supervisor_admissions=None, canonica
             print("      Web arayuzu sinirli yerel modda acilmaya devam edecek.", flush=True)
 
     active_ollama_model = (args.ollama_model or "").strip() or DEFAULT_OLLAMA_MODEL
+    installed_models: list[str] = []
     ollama_client = OllamaClient(base_url=args.ollama_url, default_model=active_ollama_model)
     if not args.skip_ollama:
         print(f"[2/4] Yerel ucretsiz Ollama ({active_ollama_model}) kontrol ediliyor...", flush=True)
@@ -1358,10 +1449,20 @@ def main(*, canonical_software_runner=None, supervisor_admissions=None, canonica
             installed_models = list(ollama_status.get("models") or [])
             if not (args.ollama_model or "").strip() and "qwen2.5-coder:7b" in installed_models:
                 active_ollama_model = "qwen2.5-coder:7b"
-                ollama_client = OllamaClient(base_url=args.ollama_url, default_model=active_ollama_model)
+            fallback_models = tuple(
+                m
+                for m in DEFAULT_LOCAL_FALLBACK_MODELS
+                if m in installed_models and m != active_ollama_model
+            )
+            ollama_client = OllamaClient(
+                base_url=args.ollama_url,
+                default_model=active_ollama_model,
+                fallback_models=fallback_models,
+            )
             started_note = " (otomatik baslatildi)" if ollama_status.get("started_by_launcher") else ""
+            fb_note = f" | Fallback: {', '.join(fallback_models)}" if fallback_models else ""
             print(
-                f"      Ollama: HAZIR{started_note} | Aktif Model: {active_ollama_model} | Modeller: {', '.join(installed_models)}",
+                f"      Ollama: HAZIR{started_note} | Aktif Model: {active_ollama_model}{fb_note} | Modeller: {', '.join(installed_models)}",
                 flush=True,
             )
         else:
@@ -1438,10 +1539,20 @@ def main(*, canonical_software_runner=None, supervisor_admissions=None, canonica
                 return 1
 
     allowed_webhook_hosts = frozenset({"127.0.0.1", "localhost"} | set(allowed_https_domains))
+    embed_ready = DEFAULT_EMBEDDING_MODEL in installed_models
+    memory_retriever = SemanticMemoryRetriever(
+        embed_fn=(
+            (lambda texts: ollama_client.embed(texts, model=DEFAULT_EMBEDDING_MODEL))
+            if embed_ready
+            else None
+        ),
+        cache_path=ROOT / ".runtime/office_deliverables/memory_embeddings.json",
+    )
     coordinator = LiveMemoryAndBudgetCoordinator(
         tenant_id=DEFAULT_TENANT_ID,
         budget_limit_minor=1000,
         allowed_hosts=allowed_webhook_hosts,
+        memory_retriever=memory_retriever,
         persist_promotion=(
             None
             if args.skip_wsl
@@ -1453,6 +1564,12 @@ def main(*, canonical_software_runner=None, supervisor_admissions=None, canonica
             else (lambda entry: _persist_external_effect_to_wsl_pg087(args.wsl_distro, entry))
         ),
     )
+    if not args.skip_wsl:
+        hydrated_count = coordinator.hydrate_promotions(
+            _load_memory_promotions_from_wsl_pg087(args.wsl_distro, DEFAULT_TENANT_ID)
+        )
+        if hydrated_count:
+            print(f"      Kurumsal hafiza: {hydrated_count} kayit PostgreSQL 087'den geri yuklendi.", flush=True)
 
     agent_registry = AgentInstanceRegistry(
         persist_agent=(
@@ -1605,15 +1722,33 @@ def main(*, canonical_software_runner=None, supervisor_admissions=None, canonica
             None if args.skip_wsl else (lambda rec: _persist_validation_to_wsl_pg087(args.wsl_distro, rec))
         ),
         on_task_accepted=coordinator.on_task_verified,
+        on_task_rejected=lambda rec, reason: coordinator.on_human_rejection(rec, reason=reason),
         on_task_settled=lambda _rec: _evaluate_ceo_improvement(),
+        memory_retriever=coordinator.retrieve_promoted_for_task,
+        role_model_resolver=(
+            (lambda role_id: select_model_for_role(role_id, installed_models, fallback_model=active_ollama_model))
+            if installed_models
+            else None
+        ),
         agent_registry=agent_registry,
         registry_tenant_id=DEFAULT_TENANT_ID,
         engineer_pilot_catalog=engineer_pilot_catalog,
         project_id=DEFAULT_PROJECT_ID,
         poll_interval_seconds=0.4,
     )
+    grounding_paths = {
+        k: v
+        for k, v in {
+            "sec-rls-audit": "database/sources/087_MOD012_MOD014_EXTENSIONS_CANDIDATE.sql",
+            "qa-verifier-calibration": "verifier/src/independent_verifier/calibration.py",
+            "ops-runbook-readiness": "BAKIM_VE_DEGISIKLIK_REHBERI.md",
+        }.items()
+        if (ROOT / v).is_file()
+    }
     ceo_engine = CeoContinuousImprovementEngine(
         task_submitter=lambda payload, bearer: runner.submit_task(payload, bearer_token=bearer),
+        auto_kaizen_high_priority_only=True,
+        grounding_read_paths=grounding_paths,
     )
 
     def _improvement_state_context() -> dict:

@@ -15,15 +15,17 @@
     <div class="context">
       <span>Yerel çalışma alanı</span>
       <span>Kat 01 · Çekirdek ofis</span>
+      <button type="button" class="header-toggle" id="toggle-theme" aria-pressed="false" title="Açık / Koyu tema">Tema: Açık</button>
+      <button type="button" class="header-toggle" id="toggle-privacy-mask" aria-pressed="false" title="Ekran paylaşımı için kimlik ve yolları bulanıklaştır">Maske: Kapalı</button>
       <span class="demo" id="mode-badge" role="status">DEMO / UNVERIFIED</span>
     </div>
   </header>
 
   <div class="app">
     <nav aria-label="Ana gezinme">
-      <a href="#live-task-panel" aria-current="page">Görevler</a>
+      <a href="#office" aria-current="page">Sanal ofis</a>
+      <a href="#live-task-panel">Görevler</a>
       <a href="#ceo-improvement-panel">CEO Kaizen</a>
-      <a href="#office">Sanal ofis</a>
       <a href="#skill-library">AI Çalışanlar &amp; 087 Katalog</a>
       <a href="/preview/phaser">Phaser 2.5D</a>
       <a href="/live-events">Canlı olaylar</a>
@@ -56,98 +58,6 @@
           <span>Son veri<strong id="stat-freshness">Bağlı değil</strong></span>
         </div>
       </div>
-
-      <section class="task-card" id="live-task-panel" aria-label="Canlı görev verme ve ajan çalıştırma">
-        <div class="task-card-head">
-          <div>
-            <h2>Yeni görev</h2>
-            <p id="task-panel-sub">Canlı sunucu (<code>OFISI_BASLAT.bat</code>) bağlı değil; görev gönderimi kapalı.</p>
-          </div>
-          <span class="state" id="ollama-badge">Ollama durumu bilinmiyor</span>
-        </div>
-        <form class="task-form" id="office-task-form">
-          <fieldset id="office-task-fieldset" class="task-fieldset" disabled>
-            <div class="task-grid">
-              <label>Görev başlığı
-                <input id="office-task-title" type="text" minlength="3" maxlength="200" required placeholder="Örn: Başlık normalizasyonu kontrol listesi">
-              </label>
-              <label>İş türü
-                <select id="office-task-work-type">
-                  <option value="SOFTWARE">SOFTWARE (Yazılım)</option>
-                  <option value="RESEARCH">RESEARCH (Araştırma)</option>
-                  <option value="SPREADSHEET">SPREADSHEET (Tablo / Excel)</option>
-                  <option value="OBLIGATION">OBLIGATION (Yükümlülük)</option>
-                </select>
-              </label>
-            </div>
-            <div class="task-grid">
-              <label>Ajan rolü
-                <select id="office-task-role">
-                  <option value="MGR-01">MGR-01 · CEO / Orchestrator (Otomatik Delegasyon)</option>
-                  <option value="EXP-01">EXP-01 · Engineer</option>
-                  <option value="EXP-02">EXP-02 · Research</option>
-                  <option value="QA-01">QA-01 · QA</option>
-                  <option value="EXP-03">EXP-03 · Güvenlik ve Gizlilik Denetçisi</option>
-                  <option value="EXP-04">EXP-04 · Veri ve Tablo Analiz Uzmanı</option>
-                </select>
-              </label>
-              <label>Kernel oturum anahtarı (opsiyonel · tek sahip modunda otomatik)
-                <input id="office-task-token" type="password" autocomplete="off" maxlength="8192" placeholder="Boş bırakılırsa yerel 086 sahip oturumu kullanılır">
-              </label>
-            </div>
-            <label>Ne yapılmasını istiyorsun?
-              <textarea id="office-task-goal" rows="3" minlength="10" maxlength="4000" required placeholder="Ajanın yapacağı işi ve beklediğin çıktıyı yaz."></textarea>
-            </label>
-            <label>Kabul ölçütleri (opsiyonel, satır başına bir ölçüt)
-              <textarea id="office-task-criteria" rows="2" maxlength="2000" placeholder="Örn: Somut adımlar ve doğrulama kontrolü içermeli."></textarea>
-            </label>
-            <label>Okunacak dosya (RESEARCH · opsiyonel)
-              <input id="office-task-read-path" type="text" maxlength="120" placeholder="Örn: task_title.py">
-            </label>
-            <label>Ollama modeli
-              <select id="office-task-model">
-                <option value="">Varsayılan yerel model</option>
-              </select>
-            </label>
-            <div class="task-actions">
-              <button type="submit" class="btn-primary" id="office-task-submit">Görevi gönder ve ajanı çalıştır</button>
-              <span class="task-feedback" id="office-task-feedback" role="status" aria-live="polite"></span>
-            </div>
-          </fieldset>
-        </form>
-        <section class="task-results" aria-labelledby="task-results-heading">
-          <div class="task-results-bar">
-            <h2 id="task-results-heading">Görev sonuçları</h2>
-            <span id="office-runs-summary" class="run-meta"></span>
-            <label for="office-runs-filter" class="sr-only">Durum filtresi</label>
-            <select id="office-runs-filter" aria-label="Görev durumu filtresi">
-              <option value="ALL">Tümü</option>
-              <option value="RUNNING">Çalışıyor</option>
-              <option value="ACCEPTED">Kabul edildi</option>
-              <option value="REJECTED">Reddedildi</option>
-              <option value="ERROR">Hata</option>
-            </select>
-          </div>
-          <div id="office-runs-list"><p>Henüz görev yok.</p></div>
-        </section>
-      </section>
-
-      <section class="kaizen-panel" id="ceo-improvement-panel" aria-labelledby="kaizen-heading">
-        <div class="kaizen-head">
-          <div>
-            <h2 id="kaizen-heading">CEO Sürekli Şirket Geliştirme (MGR-01 · Kaizen)</h2>
-            <p id="kaizen-summary-sub">Şirket telemetrisi ve darboğaz analizi bekleniyor.</p>
-          </div>
-          <div class="kaizen-controls">
-            <span class="state" id="kaizen-health-badge">Sağlık: —</span>
-            <button type="button" class="mini-btn" id="kaizen-evaluate-btn" disabled>Şirketi Analiz Et</button>
-            <button type="button" class="mini-btn" id="kaizen-auto-btn" aria-pressed="false" disabled>Oto-Kaizen: Kapalı</button>
-          </div>
-        </div>
-        <div class="kaizen-list" id="kaizen-proposals-list">
-          <p>Henüz iyileştirme önerisi yok.</p>
-        </div>
-      </section>
 
       <div class="layout">
         <section class="office" id="office" aria-label="Hibrit ofis sahnesi">
@@ -279,6 +189,110 @@
         </div>
       </section>
 
+      <section class="task-card" id="live-task-panel" aria-label="Canlı görev verme ve ajan çalıştırma">
+        <div class="task-card-head">
+          <div>
+            <h2>Yeni görev</h2>
+            <p id="task-panel-sub">Canlı sunucu (<code>OFISI_BASLAT.bat</code>) bağlı değil; görev gönderimi kapalı.</p>
+          </div>
+          <span class="state" id="ollama-badge">Ollama durumu bilinmiyor</span>
+        </div>
+        <form class="task-form" id="office-task-form">
+          <fieldset id="office-task-fieldset" class="task-fieldset" disabled>
+            <div class="task-grid">
+              <label>Görev başlığı
+                <input id="office-task-title" type="text" minlength="3" maxlength="200" required placeholder="Örn: Başlık normalizasyonu kontrol listesi">
+              </label>
+              <label>İş türü
+                <select id="office-task-work-type">
+                  <option value="SOFTWARE">SOFTWARE (Yazılım)</option>
+                  <option value="RESEARCH">RESEARCH (Araştırma)</option>
+                  <option value="SPREADSHEET">SPREADSHEET (Tablo / Excel)</option>
+                  <option value="OBLIGATION">OBLIGATION (Yükümlülük)</option>
+                </select>
+              </label>
+            </div>
+            <div class="task-grid">
+              <label>Ajan rolü
+                <select id="office-task-role">
+                  <option value="MGR-01">MGR-01 · CEO / Orchestrator (Otomatik Delegasyon)</option>
+                  <option value="EXP-01">EXP-01 · Engineer</option>
+                  <option value="EXP-02">EXP-02 · Research</option>
+                  <option value="QA-01">QA-01 · QA</option>
+                  <option value="EXP-03">EXP-03 · Güvenlik ve Gizlilik Denetçisi</option>
+                  <option value="EXP-04">EXP-04 · Veri ve Tablo Analiz Uzmanı</option>
+                  <option value="CODE-REVIEWER-01">CODE-REVIEWER-01 · Kod İnceleme Uzmanı (pilot)</option>
+                  <option value="SEC-QA-AUDITOR-01">SEC-QA-AUDITOR-01 · Güvenlik ve QA Denetçisi (pilot)</option>
+                  <option value="TECH-WRITER-01">TECH-WRITER-01 · Teknik Dokümantasyon Uzmanı (pilot)</option>
+                </select>
+              </label>
+              <label>Kernel oturum anahtarı (opsiyonel · tek sahip modunda otomatik)
+                <input id="office-task-token" type="password" autocomplete="off" maxlength="8192" placeholder="Boş bırakılırsa yerel 086 sahip oturumu kullanılır">
+              </label>
+            </div>
+            <label>Ne yapılmasını istiyorsun?
+              <textarea id="office-task-goal" rows="3" minlength="10" maxlength="4000" required placeholder="Ajanın yapacağı işi ve beklediğin çıktıyı yaz."></textarea>
+            </label>
+            <label>Kabul ölçütleri (opsiyonel, satır başına bir ölçüt)
+              <textarea id="office-task-criteria" rows="2" maxlength="2000" placeholder="Örn: Somut adımlar ve doğrulama kontrolü içermeli."></textarea>
+            </label>
+            <label id="office-task-read-path-field" hidden>Okunacak dosya (RESEARCH · opsiyonel)
+              <input id="office-task-read-path" type="text" maxlength="120" placeholder="Örn: task_title.py">
+            </label>
+            <label>Ollama modeli
+              <select id="office-task-model">
+                <option value="">Varsayılan yerel model</option>
+              </select>
+            </label>
+            <div class="task-actions">
+              <button type="submit" class="btn-primary" id="office-task-submit">Görevi gönder ve ajanı çalıştır</button>
+              <button type="button" class="mini-btn" id="office-task-dry-run">Akış Simülasyonu (0-token)</button>
+              <span class="task-feedback" id="office-task-feedback" role="status" aria-live="polite"></span>
+            </div>
+            <div class="dry-run-box" id="office-dry-run-preview" hidden role="region" aria-label="0-token akış simülasyonu"></div>
+          </fieldset>
+        </form>
+        <section class="task-results" aria-labelledby="task-results-heading">
+          <div class="task-results-bar">
+            <h2 id="task-results-heading">Görev sonuçları</h2>
+            <span id="office-runs-summary" class="run-meta"></span>
+            <label for="office-runs-filter" class="sr-only">Durum filtresi</label>
+            <select id="office-runs-filter" aria-label="Görev durumu filtresi">
+              <option value="ALL">Tümü</option>
+              <option value="QUEUED">Kuyrukta</option>
+              <option value="RUNNING">Çalışıyor</option>
+              <option value="WAITING_HUMAN">İnsan onayı bekliyor</option>
+              <option value="BLOCKED">Engellendi</option>
+              <option value="ACCEPTED">Kabul edildi</option>
+              <option value="REJECTED">Reddedildi</option>
+              <option value="ERROR">Hata</option>
+            </select>
+          </div>
+          <div id="office-runs-list"><p>Henüz görev yok.</p></div>
+        </section>
+      </section>
+
+      <section class="kaizen-panel" id="ceo-improvement-panel" aria-labelledby="kaizen-heading">
+        <div class="kaizen-head">
+          <div>
+            <h2 id="kaizen-heading">CEO Sürekli Şirket Geliştirme (MGR-01 · Kaizen)</h2>
+            <p id="kaizen-summary-sub">Şirket telemetrisi ve darboğaz analizi bekleniyor.</p>
+          </div>
+          <div class="kaizen-controls">
+            <span class="state" id="kaizen-health-badge">Sağlık: —</span>
+            <button type="button" class="mini-btn" id="kaizen-evaluate-btn" disabled>Şirketi Analiz Et</button>
+            <label class="kaizen-limit-wrap" for="kaizen-limit-input" title="Oto-Kaizen oturum görev limiti (1-50)">
+              <span>Limit</span>
+              <input type="number" id="kaizen-limit-input" class="kaizen-limit-input" min="1" max="50" step="1" value="10" aria-label="Oto-Kaizen Görev Limiti" disabled>
+            </label>
+            <button type="button" class="mini-btn" id="kaizen-auto-btn" aria-pressed="false" disabled>Oto-Kaizen: Kapalı</button>
+          </div>
+        </div>
+        <div class="kaizen-list" id="kaizen-proposals-list">
+          <p>Henüz iyileştirme önerisi yok.</p>
+        </div>
+      </section>
+
       <div class="notice" id="office-notice">Dört çekirdek rol ve hibrit yerleşim kaynak tasarımdan alınmıştır. Bu sürüm özgün Canvas çizimleriyle hazırlanmış görsel önizlemedir; hedef Phaser 2.5D renderer ve sunucu projection entegrasyonu henüz uygulanmış değildir.</div>
       <div class="bottom">
         <span id="bottom-status">DEMO_SYNTHETIC · G0 OPEN · First13 0/13</span>
@@ -291,12 +305,12 @@
           <table>
             <thead>
               <tr>
-                <th>Modül</th>
-                <th>Mimari adı</th>
-                <th>Faz</th>
-                <th>Antigravity</th>
-                <th>Codex</th>
-                <th>Açık kusur / notlar</th>
+                <th scope="col">Modül</th>
+                <th scope="col">Mimari adı</th>
+                <th scope="col">Faz</th>
+                <th scope="col">Antigravity</th>
+                <th scope="col">Codex</th>
+                <th scope="col">Açık kusur / notlar</th>
               </tr>
             </thead>
             <tbody><!-- OFFICE_MODULE_ROWS --></tbody>
@@ -307,6 +321,46 @@
       <details id="skill-library" open>
         <summary>AI Çalışanlar, 087 Beceri Kataloğu ve DEC-28C Kat Şeması (MOD-011 / MOD-012)</summary>
         <div id="skill-library-body" class="source">Katalog ve kat şeması yükleniyor...</div>
+      </details>
+
+      <details id="role-onboarding-wizard">
+        <summary>Aday Rol Tasarımcısı — 6 Soruluk İş Görüşmesi (087 CANDIDATE · Grant Değildir)</summary>
+        <p class="source">Yeni bir ajan rolü için 6 soruyu yanıtla; sistem en fazla 60 satırlık özlü 087 aday taslağı üretir. Bu araç yetki veya veritabanı yazımı yapmaz.</p>
+        <form id="role-wizard-form" class="task-form">
+          <div class="task-grid">
+            <label>1. Rol kodu
+              <input id="wiz-role-id" type="text" maxlength="32" placeholder="Örn: EXP-05">
+            </label>
+            <label>Rol unvanı
+              <input id="wiz-role-title" type="text" maxlength="80" placeholder="Örn: Maliyet Analisti">
+            </label>
+          </div>
+          <label>2. Örnek 3 görev (satır başına bir görev)
+            <textarea id="wiz-examples" rows="2" maxlength="600" placeholder="Aylık gider özeti çıkar&#10;Anomalileri işaretle"></textarea>
+          </label>
+          <div class="task-grid">
+            <label>3. Dosya ve kapsam sınırı
+              <input id="wiz-io" type="text" maxlength="200" placeholder="Yalnız izinli klasörden salt okunur özet">
+            </label>
+            <label>4. Çıktı dili / formatı
+              <input id="wiz-format" type="text" maxlength="200" placeholder="Türkçe, kısa maddeli rapor">
+            </label>
+          </div>
+          <div class="task-grid">
+            <label>5. YAPMA listesi (satır başına bir yasak)
+              <textarea id="wiz-forbidden" rows="2" maxlength="500" placeholder="Ödeme yapma&#10;Dosya silme"></textarea>
+            </label>
+            <label>6. Onay gerektiren işler
+              <textarea id="wiz-approvals" rows="2" maxlength="500" placeholder="Dış API çağrısı&#10;Canlı yayın"></textarea>
+            </label>
+          </div>
+          <div class="task-actions">
+            <button type="submit" class="mini-btn ok" id="wiz-generate-btn">Aday Rol Taslağı Üret (≤60 satır)</button>
+            <button type="button" class="mini-btn" id="wiz-copy-btn" hidden>Taslağı Kopyala</button>
+            <span class="run-meta" id="wiz-meta" role="status"></span>
+          </div>
+        </form>
+        <pre id="wiz-output" class="run-output" hidden></pre>
       </details>
 
       <details id="expansion-adapters" open>

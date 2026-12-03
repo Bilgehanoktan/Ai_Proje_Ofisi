@@ -1,7 +1,7 @@
 {
   "version": 1,
   "canonical_workspace": "E:\\Projeler\\Ai_Proje_Ofisi",
-  "updated_at": "2026-12-02",
+  "updated_at": "2026-12-03",
   "summary": "23 Kasım 2026 kabul kaydına göre G0 insan onayı verildi ve MGT-TITLE-NORMALIZATION-01 ilk akışı 13/13 kabul edildi. 26 Kasım 2026 itibarıyla izole PostgreSQL 18.6 üzerinde 001–087 kalıcı kurulumu, 087 → 088 yükseltmesi + soğuk restart readback, zamanlanmış yedekten (basebackup-20261124T210001Z) restore + MOD-013 kuyruk kalıcılığı, iki ayrı tarayıcı oturumuyla 088 proje ayrımı (200 vs 403), canlı 087 kataloğunda 12 pinli profil (4 rol: EXP-01/EXP-02/MGR-01/QA-01, 4 beceri kartı, 4 yerel Ollama model profili: qwen2.5-coder:3b/7b, llama3.2:3b ve bge-m3:latest), eski GUNCEL/DOGRULA.py hash uyuşmazlığı için ayrı bakım kaydı (handover/BAKIM_GUNCEL_DOGRULA_HASH_20261126.md), uzak üretim SSH preflight + harici HTTPS allowlist doğrulayıcısı ve GitHub Actions uzak Linux CI hattı doğrulandı. Hedef uzak üretim sunucusu erişim bilgileri paylaşıldığında kurulum doğrudan çalıştırılmaya hazır.",
   "update_policy": "Her anlamlı geliştirmede ilgili satırı kanıtıyla güncelle. Tahmini oranı ölçülmüş sonuçtan ayır; değişmeyen alanı yeniden doğrulanmış sayma.",
   "areas": [
@@ -15,8 +15,14 @@
       "ready": "Panel persistence, 6 /api/details restart readback, /live-events canlı SSE ekranı, 'Yeni görev ver' formu (POST /api/office-tasks, MGR-01 CEO otomatik delegasyon + pilot roller CODE-REVIEWER-01/SEC-QA-AUDITOR-01/TECH-WRITER-01 + .run-tree delegasyon ağacı + .run-ceo-report görünümü + GET /api/ceo-reports .md rapor indirme), OfficeDeliverablesStore (.runtime/office_deliverables/runs_journal.jsonl + reports/*.md kalıcı disk arşivi), CEO Sürekli Şirket Geliştirme / Kaizen paneli (#ceo-improvement-panel, GET/POST /api/ceo-improvement), DEC-28C Kat 01 2.5D hibrit & Phaser sahnesi (F1-COR koridor, kapı portalları, istasyon aksesuarları, durum filtresi, Seçiliye Odaklan, Hareket Azalt), DEC-017 7 sekmeli Agent Detail görünümü (#agent-detail-view), 087 AI Çalışanlar & Beceri Kataloğu (#skill-library, GET /api/office-architecture), sol menü kanonik KPI özeti (#nav-kpi-box), Onaylar sekmesinde rozet + görsel bütçe çubuğu (.budget-meter), 7 gerçek AgentInstance (088 FORCE RLS + canlı RUNNING lease_remaining_ms senkronu) seçimi ve Edge canlı tarayıcı doğrulaması tamamlandı.",
       "missing": "CEO alt görevlerini tek sürümlü Kernel planından gösteren iş grafiği ve harici üretim ortamında oturum doğrulaması açık.",
       "next_step": "Canlı PG 18.6 089 yükseltmesi (soğuk restart kalıcılığı) ve Edge tarayıcıda WAITING_HUMAN -> Kabul Et (Kernel) -> QA-01 devamı -> CEO raporu (verify_human_delivery_browser.py PASS) doğrulandı. Sırada RESEARCH/SPREADSHEET/OBLIGATION canlı ekip koşuları ve uzak üretim sunucusu kurulumu var.",
-      "last_reviewed": "2026-12-01",
+      "last_reviewed": "2026-12-03",
       "evidence": [
+        "tests/unit/test_ui_routes.py",
+        "tests/unit/test_ui_state_surfaces.py",
+        "tests/unit/test_ui_accessibility.py",
+        "tests/unit/test_ui_ux_features.py",
+        "tests/js/office-state.test.mjs",
+        "product/frontend/office/modules/office-state.js",
         "product/backend/company_os/runtime/deliverables_store.py",
         "product/backend/company_os/projections/office_layout.py",
         "tests/unit/test_office_architecture_ui.py",
@@ -279,8 +285,12 @@
       "ready": "LiveMemoryAndBudgetCoordinator ile ACCEPTED görev çıktılarından otomatik CANDIDATE->VERIFIED hafıza adayı üretimi, görev ayrılığı (promoted_by != verified_by) zorunlu POST /api/memory-promotions, reddedilen hafıza adaylarının yeni kanıtla yeniden önerilmesi (repropose_memory), tenant kapsamlı terfi edilmiş hafıza araması (search_promoted_memory), TenantCatalogRegistry yaşam döngüsü (deprecate, list_entries, verify_digest), ofis Onaylar sekmesinde terfi/red butonları, 087 tablolarında açık tenant izolasyonu RLS politikaları (set_config('app.tenant_id', ...)), en az yetkili aipof_catalog_087 servis bağlantısıyla canlı PG 18.6 üzerinde 11 varsayılan katalog kaydının tohumlanması ve çoklu tenant yük testi (200/100 kayıt, 0 sızıntı) doğrulandı; Faz B1 087 3 rolluk pilot (CODE-REVIEWER-01, SEC-QA-AUDITOR-01, TECH-WRITER-01) ve SKILL.md metadata-first ayristirici + MOD-001 yetki siniri negatif testleri (3/3 OK) eklendi.",
       "missing": "Hedef uzak üretim sunucusunda çoklu tenant katalog servisinin devreye alınması açık.",
       "next_step": "Hedef uzak üretim sunucusunda aipof_catalog_087 servis rolünü devreye almak.",
-      "last_reviewed": "2026-11-28",
+      "last_reviewed": "2026-12-02",
       "evidence": [
+        "evidence/runs/memory-ab-eval-20261202.json",
+        "scripts/verification/eval_memory_ab.py",
+        "product/backend/company_os/catalog/memory_retrieval.py",
+        "tests/unit/test_memory_feedback_and_routing.py",
         "tests/unit/test_hardening_mod012_mod014_https.py",
         "evidence/runs/live-memory-budget-e2e-20261123.json",
         "product/backend/company_os/catalog/live_lifecycle.py",
@@ -295,7 +305,7 @@
         "product/backend/company_os/catalog/skill_metadata_pilot.py",
         "tests/unit/test_pilot_087_skill_metadata.py"
       ],
-      "evidence_scope": "2026-11-23 otomatik hafıza adayı + POST /api/memory-promotions SoD terfisi + canlı PG 18.6 087 company.memory_promotions readback (count=1) PASS; 2026-11-25 087 4 FORCE RLS tenant izolasyonu politikası, aipof_catalog_087 servis rolü, çoklu tenant yük testi (10×20=200 izole PG, 5×20=100 canlı PG, 423.5 ms, 0 sızıntı) ve canlı Ollama EXP-01 pilot PASS; 2026-11-26 katalog deprecate/list/verify_digest ve hafıza search/repropose birim testleri PASS.",
+      "evidence_scope": "2026-12-02 PROMOTED kurumsal hafıza döngüsü (bge-m3:latest /api/embed + önbellekli semantik seçim, PG 087 hydration, damıtılmış ders + insan reddi geri beslemesi, PROMOTED emekliye ayırma, Kaizen gürültü sınırı, QA-01 PASS/REVISE revizyon kapısı, rol bazlı yerel model yönlendirmesi) eklendi; 399/399 birim testi ve canlı Ollama bge-m3 A/B değerlendirmesi (adherence 0.111 -> 0.583, +0.472) PASS.",
       "real_acceptance": "ACCEPTED_BY_HUMAN_20261123",
       "estimated_percent": 100,
       "estimate_kind": "EXPERT_GUESS_NOT_MEASURED",

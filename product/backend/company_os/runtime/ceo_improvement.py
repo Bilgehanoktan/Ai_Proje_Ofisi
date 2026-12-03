@@ -14,7 +14,8 @@ from typing import Any, Callable
 from uuid import uuid4
 
 KAIZEN_PREFIX = "[CEO-KAIZEN]"
-DEFAULT_MAX_AUTO_DISPATCHES = 3
+DEFAULT_MAX_AUTO_DISPATCHES = 10
+MAX_ALLOWED_AUTO_DISPATCHES = 50
 
 KAIZEN_ROTATION_TRACKS: tuple[dict[str, Any], ...] = (
     {
@@ -132,11 +133,20 @@ class CeoContinuousImprovementEngine:
         *,
         task_submitter: Callable[[dict[str, Any], str | None], dict[str, Any]] | None = None,
         max_auto_dispatches: int = DEFAULT_MAX_AUTO_DISPATCHES,
+        auto_kaizen_high_priority_only: bool = False,
+        grounding_read_paths: dict[str, str] | None = None,
     ) -> None:
-        if max_auto_dispatches < 1:
-            raise ValueError("max_auto_dispatches must be >= 1")
+        if (
+            isinstance(max_auto_dispatches, bool)
+            or not isinstance(max_auto_dispatches, int)
+            or max_auto_dispatches < 1
+            or max_auto_dispatches > MAX_ALLOWED_AUTO_DISPATCHES
+        ):
+            raise ValueError(f"max_auto_dispatches must be between 1 and {MAX_ALLOWED_AUTO_DISPATCHES}")
         self._task_submitter = task_submitter
         self._max_auto_dispatches = max_auto_dispatches
+        self._auto_kaizen_high_priority_only = bool(auto_kaizen_high_priority_only)
+        self._grounding_read_paths = dict(grounding_read_paths or {})
         self._lock = threading.Lock()
         self._proposals: dict[str, CeoImprovementProposal] = {}
         self._proposal_order: list[str] = []
@@ -144,6 +154,7 @@ class CeoContinuousImprovementEngine:
         self._auto_dispatched_count = 0
         self._rotation_index = 0
         self._last_evaluated_at: str | None = None
+        self._last_auto_dispatch_error: str | None = None
         self._last_metrics: dict[str, Any] = {
             "health_score": 100,
             "total_runs": 0,
@@ -406,6 +417,9 @@ class CeoContinuousImprovementEngine:
                         "goal": track["goal"] + telemetry_note,
                         "acceptance_criteria": list(track["acceptance_criteria"]),
                     }
+                    grounded_path = self._grounding_read_paths.get(track["track_id"])
+                    if grounded_path and track["work_type"] == "RESEARCH":
+                        spec["read_path"] = grounded_path
                     prop = CeoImprovementProposal(
                         proposal_id=pid,
                         dedup_key=dedup,
@@ -431,7 +445,18 @@ class CeoContinuousImprovementEngine:
                 and self._auto_dispatched_count < self._max_auto_dispatches
             ):
                 priority_rank = {"CRITICAL": 0, "HIGH": 1, "NORMAL": 2}
-                open_props = [p for p in self._proposals.values() if p.state == "PROPOSED"]
+                allowed_priorities = (
+                    {"CRITICAL", "HIGH"}
+                    if self._auto_kaizen_high_priority_only
+                    else {"CRITICAL", "HIGH", "NORMAL"}
+                )
+                open_props = [
+                    p
+                    for p in self._proposals.values()
+                    if p.state == "PROPOSED"
+                    and p.category != "MEMORY_GOVERNANCE"
+                    and p.priority in allowed_priorities
+                ]
                 open_props.sort(key=lambda item: priority_rank.get(item.priority, 9))
                 if open_props:
                     auto_dispatch_id = open_props[0].proposal_id
@@ -439,9 +464,12 @@ class CeoContinuousImprovementEngine:
         if auto_dispatch_id is not None:
             try:
                 self.dispatch_proposal(auto_dispatch_id, counted_as_auto=True)
-            except Exception:
-                # Never break snapshot/evaluation if task submission fails.
-                pass
+            except Exception as exc:
+                # Never break snapshot/evaluation if task submission fails, but surface the failure.
+                detail = str(exc).strip()
+                err_msg = f"{type(exc).__name__}: {detail}" if detail else type(exc).__name__
+                with self._lock:
+                    self._last_auto_dispatch_error = err_msg[:220]
 
         return self.snapshot()
 
@@ -489,6 +517,7 @@ class CeoContinuousImprovementEngine:
             prop.state = "DISPATCHED"
             prop.dispatched_task_id = task_id or None
             prop.updated_at = _now_iso()
+            self._last_auto_dispatch_error = None
             return prop.to_dict()
 
     def dismiss_proposal(self, proposal_id: str) -> dict[str, Any]:
@@ -510,6 +539,20 @@ class CeoContinuousImprovementEngine:
             if self._auto_kaizen_enabled and self._auto_dispatched_count >= self._max_auto_dispatches:
                 # Re-enabling explicitly resets the bounded session counter for a fresh window
                 self._auto_dispatched_count = 0
+        return self.snapshot()
+
+    def set_max_auto_dispatches(self, limit: int) -> dict[str, Any]:
+        if (
+            isinstance(limit, bool)
+            or not isinstance(limit, int)
+            or limit < 1
+            or limit > MAX_ALLOWED_AUTO_DISPATCHES
+        ):
+            raise CeoImprovementValidationError(
+                f"MAX_AUTO_DISPATCHES_RANGE_1_TO_{MAX_ALLOWED_AUTO_DISPATCHES}"
+            )
+        with self._lock:
+            self._max_auto_dispatches = limit
         return self.snapshot()
 
     def handle_action(
@@ -550,6 +593,18 @@ class CeoContinuousImprovementEngine:
                     external_effects=ctx.get("external_effects"),
                 )
             return snap
+        if action == "set_max_auto_dispatches":
+            raw_limit = payload.get("max_auto_dispatches")
+            snap = self.set_max_auto_dispatches(raw_limit)  # type: ignore[arg-type]
+            if snap.get("auto_kaizen_enabled") and state_provider is not None:
+                ctx = state_provider()
+                snap = self.evaluate_company_state(
+                    runs=ctx.get("runs"),
+                    memory_promotions=ctx.get("memory_promotions"),
+                    budget=ctx.get("budget"),
+                    external_effects=ctx.get("external_effects"),
+                )
+            return snap
         raise CeoImprovementValidationError(f"UNSUPPORTED_CEO_IMPROVEMENT_ACTION:{action}")
 
     def snapshot(self, *, limit: int = 12) -> dict[str, Any]:
@@ -569,6 +624,7 @@ class CeoContinuousImprovementEngine:
                 "max_auto_dispatches": self._max_auto_dispatches,
                 "open_proposals_count": open_count,
                 "dispatched_proposals_count": dispatched_count,
+                "last_auto_dispatch_error": self._last_auto_dispatch_error,
                 "metrics": dict(self._last_metrics),
                 "proposals": items,
             }

@@ -262,7 +262,7 @@ export function mountPhaserOffice({ containerEl, listEl, statusEl }) {
         this.add.text(54, 314, '2–4 istasyon adayı · Kapalı', {
           fontFamily: 'Segoe UI, system-ui, sans-serif',
           fontSize: '11px',
-          color: '#64748b',
+          color: '#cbd5e1',
         });
 
         // Briefing / Entrance (F1-BRIEF — bottom center)
@@ -285,7 +285,7 @@ export function mountPhaserOffice({ containerEl, listEl, statusEl }) {
         this.add.text(685, 444, 'Kat Portali (Kat 02+ · Kapalı)', {
           fontFamily: 'Segoe UI, system-ui, sans-serif',
           fontSize: '11px',
-          color: '#64748b',
+          color: '#cbd5e1',
         });
 
         this.markers = this.add.container(0, 0);

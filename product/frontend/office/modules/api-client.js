@@ -67,13 +67,13 @@ export async function submitOfficeTask(payload, bearerToken = '') {
   return { ok: response.ok, status: response.status, data };
 }
 
-export async function sendMemoryAction(recordId, action, actorId = 'OWNER_HUMAN') {
+export async function sendMemoryAction(recordId, action, actorId = 'OWNER_HUMAN', extra = {}) {
   const response = await fetch('/api/memory-promotions', {
     method: 'POST',
     credentials: 'omit',
     cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action, record_id: recordId, actor_id: actorId }),
+    body: JSON.stringify({ action, record_id: recordId, actor_id: actorId, ...(extra || {}) }),
   });
   return response.ok;
 }

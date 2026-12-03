@@ -1,0 +1,77 @@
+{
+  "evaluated_at_utc": "2026-12-02T21:11:26.007348+00:00",
+  "mode": "LIVE_OLLAMA",
+  "model": "qwen2.5-coder:7b",
+  "embedding_model": "bge-m3:latest",
+  "baseline_off": {
+    "memory_injection": false,
+    "accepted": 1,
+    "total": 3,
+    "avg_adherence_score": 0.0,
+    "tasks": [
+      {
+        "eval_id": "eval-rls",
+        "state": "ACCEPTED",
+        "adherence_score": 0.0,
+        "injected_memory_ids": [],
+        "injected_memory_mode": null,
+        "eval_count": 242,
+        "total_duration_ms": 11682
+      },
+      {
+        "eval_id": "eval-patch",
+        "state": "ERROR",
+        "adherence_score": 0.0,
+        "injected_memory_ids": [],
+        "injected_memory_mode": null,
+        "eval_count": 0,
+        "total_duration_ms": 0
+      },
+      {
+        "eval_id": "eval-qa",
+        "state": "ERROR",
+        "adherence_score": 0.0,
+        "injected_memory_ids": [],
+        "injected_memory_mode": null,
+        "eval_count": 0,
+        "total_duration_ms": 0
+      }
+    ]
+  },
+  "treatment_on": {
+    "memory_injection": true,
+    "accepted": 0,
+    "total": 3,
+    "avg_adherence_score": 0.0,
+    "tasks": [
+      {
+        "eval_id": "eval-rls",
+        "state": "ERROR",
+        "adherence_score": 0.0,
+        "injected_memory_ids": [],
+        "injected_memory_mode": null,
+        "eval_count": 0,
+        "total_duration_ms": 0
+      },
+      {
+        "eval_id": "eval-patch",
+        "state": "ERROR",
+        "adherence_score": 0.0,
+        "injected_memory_ids": [],
+        "injected_memory_mode": null,
+        "eval_count": 0,
+        "total_duration_ms": 0
+      },
+      {
+        "eval_id": "eval-qa",
+        "state": "ERROR",
+        "adherence_score": 0.0,
+        "injected_memory_ids": [],
+        "injected_memory_mode": null,
+        "eval_count": 0,
+        "total_duration_ms": 0
+      }
+    ]
+  },
+  "adherence_delta": 0.0
+}

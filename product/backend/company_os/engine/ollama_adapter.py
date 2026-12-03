@@ -22,6 +22,20 @@ from typing import Any
 
 DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
 DEFAULT_OLLAMA_MODEL = "qwen2.5-coder:3b"
+DEFAULT_EMBEDDING_MODEL = "bge-m3:latest"
+DEFAULT_LOCAL_FALLBACK_MODELS: tuple[str, ...] = ("qwen2.5-coder:3b", "llama3.2:3b")
+DEFAULT_ROLE_MODEL_PREFERENCES: dict[str, tuple[str, ...]] = {
+    "MGR-01": ("qwen2.5-coder:7b", "qwen2.5-coder:3b", "llama3.2:3b"),
+    "EXP-01": ("qwen2.5-coder:7b", "qwen2.5-coder:3b", "llama3.2:3b"),
+    "QA-01": ("qwen2.5-coder:7b", "qwen2.5-coder:3b", "llama3.2:3b"),
+    "EXP-03": ("qwen2.5-coder:7b", "qwen2.5-coder:3b", "llama3.2:3b"),
+    "CODE-REVIEWER-01": ("qwen2.5-coder:7b", "qwen2.5-coder:3b", "llama3.2:3b"),
+    "SEC-QA-AUDITOR-01": ("qwen2.5-coder:7b", "qwen2.5-coder:3b", "llama3.2:3b"),
+    "EXP-02": ("llama3.2:3b", "qwen2.5-coder:3b", "qwen2.5-coder:7b"),
+    "EXP-04": ("llama3.2:3b", "qwen2.5-coder:3b", "qwen2.5-coder:7b"),
+    "TECH-WRITER-01": ("llama3.2:3b", "qwen2.5-coder:3b", "qwen2.5-coder:7b"),
+}
+_RECOVERABLE_FALLBACK_ERRORS = frozenset({"OLLAMA_HTTP_500", "OLLAMA_HTTP_503"})
 DEFAULT_OLLAMA_EXE = Path(r"E:\ollama_local\bin\ollama.exe")
 DEFAULT_OLLAMA_MODELS_DIR = Path(r"E:\ollama_local\models")
 ALLOWED_LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost"})
@@ -108,9 +122,10 @@ class OllamaGenerationResult:
     prompt_eval_count: int
     eval_count: int
     total_duration_ms: int
+    fallback_from: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "model": self.model,
             "response": self.response,
             "response_sha256": self.response_sha256,
@@ -118,6 +133,9 @@ class OllamaGenerationResult:
             "eval_count": self.eval_count,
             "total_duration_ms": self.total_duration_ms,
         }
+        if self.fallback_from:
+            out["fallback_from"] = self.fallback_from
+        return out
 
 
 def _validate_local_base_url(base_url: str) -> str:
@@ -138,6 +156,7 @@ class OllamaClient:
         *,
         base_url: str = DEFAULT_OLLAMA_BASE_URL,
         default_model: str = DEFAULT_OLLAMA_MODEL,
+        fallback_models: tuple[str, ...] | list[str] = (),
         timeout_seconds: float = 90.0,
         max_response_bytes: int = 131072,
     ) -> None:
@@ -149,6 +168,13 @@ class OllamaClient:
         if max_response_bytes < 1024 or max_response_bytes > 1048576:
             raise OllamaError("OLLAMA_MAX_BYTES_OUT_OF_RANGE")
         self.default_model = default_model.strip()
+        cleaned_fallbacks: list[str] = []
+        for item in fallback_models:
+            if isinstance(item, str):
+                name = item.strip()
+                if name and name != self.default_model and name not in cleaned_fallbacks:
+                    cleaned_fallbacks.append(name)
+        self.fallback_models: tuple[str, ...] = tuple(cleaned_fallbacks)
         self.timeout_seconds = float(timeout_seconds)
         self.max_response_bytes = int(max_response_bytes)
 
@@ -237,36 +263,113 @@ class OllamaClient:
         if isinstance(repeat_penalty, bool) or not isinstance(repeat_penalty, (int, float)) or repeat_penalty < 1.0 or repeat_penalty > 2.0:
             raise OllamaError("OLLAMA_REPEAT_PENALTY_OUT_OF_RANGE")
 
-        body: dict[str, Any] = {
-            "model": chosen_model,
-            "prompt": prompt.strip(),
-            "stream": False,
-            "options": {
-                "temperature": float(temperature),
-                "num_predict": int(num_predict),
-                "repeat_penalty": float(repeat_penalty),
-            },
-        }
-        if system and system.strip():
-            body["system"] = system.strip()
+        candidates: list[str] = [chosen_model]
+        for fb in self.fallback_models:
+            if fb not in candidates:
+                candidates.append(fb)
 
-        started = time.monotonic()
-        data = self._request_json("POST", "/api/generate", body)
-        elapsed_ms = int((time.monotonic() - started) * 1000)
+        last_error: OllamaError | None = None
+        for idx, candidate_model in enumerate(candidates):
+            body: dict[str, Any] = {
+                "model": candidate_model,
+                "prompt": prompt.strip(),
+                "stream": False,
+                "options": {
+                    "temperature": float(temperature),
+                    "num_predict": int(num_predict),
+                    "repeat_penalty": float(repeat_penalty),
+                },
+            }
+            if system and system.strip():
+                body["system"] = system.strip()
 
-        text = str(data.get("response") or "").strip()
-        if not text:
-            raise OllamaError("OLLAMA_EMPTY_RESPONSE")
-        total_ns = data.get("total_duration")
-        duration_ms = int(total_ns // 1_000_000) if isinstance(total_ns, int) and total_ns > 0 else elapsed_ms
-        return OllamaGenerationResult(
-            model=str(data.get("model") or chosen_model),
-            response=text,
-            response_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
-            prompt_eval_count=int(data.get("prompt_eval_count") or 0),
-            eval_count=int(data.get("eval_count") or 0),
-            total_duration_ms=duration_ms,
+            started = time.monotonic()
+            try:
+                data = self._request_json("POST", "/api/generate", body)
+            except OllamaError as exc:
+                last_error = exc
+                if str(exc) in _RECOVERABLE_FALLBACK_ERRORS and idx + 1 < len(candidates):
+                    continue
+                raise
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+
+            text = str(data.get("response") or "").strip()
+            if not text:
+                raise OllamaError("OLLAMA_EMPTY_RESPONSE")
+            total_ns = data.get("total_duration")
+            duration_ms = int(total_ns // 1_000_000) if isinstance(total_ns, int) and total_ns > 0 else elapsed_ms
+            return OllamaGenerationResult(
+                model=str(data.get("model") or candidate_model),
+                response=text,
+                response_sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                prompt_eval_count=int(data.get("prompt_eval_count") or 0),
+                eval_count=int(data.get("eval_count") or 0),
+                total_duration_ms=duration_ms,
+                fallback_from=chosen_model if idx > 0 else None,
+            )
+
+        assert last_error is not None
+        raise last_error
+
+    def embed(
+        self,
+        texts: str | list[str],
+        *,
+        model: str = DEFAULT_EMBEDDING_MODEL,
+        timeout: float = 30.0,
+    ) -> list[list[float]]:
+        """Invoke local Ollama /api/embed synchronously for semantic memory retrieval."""
+        if isinstance(texts, str):
+            inputs = [texts.strip()] if texts.strip() else []
+        elif isinstance(texts, list):
+            inputs = [str(item).strip() for item in texts if isinstance(item, str) and item.strip()]
+        else:
+            raise OllamaError("OLLAMA_EMBED_INPUT_REQUIRED")
+        if not inputs:
+            raise OllamaError("OLLAMA_EMBED_INPUT_REQUIRED")
+        chosen_model = str(model or DEFAULT_EMBEDDING_MODEL).strip()
+        if not chosen_model:
+            raise OllamaError("OLLAMA_MODEL_REQUIRED")
+        data = self._request_json(
+            "POST",
+            "/api/embed",
+            {"model": chosen_model, "input": inputs},
+            timeout=timeout,
         )
+        raw_embeddings = data.get("embeddings")
+        if isinstance(raw_embeddings, list) and raw_embeddings:
+            vectors: list[list[float]] = []
+            for vec in raw_embeddings:
+                if not isinstance(vec, list) or not vec:
+                    raise OllamaError("OLLAMA_INVALID_EMBEDDING_VECTOR")
+                vectors.append([float(v) for v in vec])
+            if len(vectors) != len(inputs):
+                raise OllamaError("OLLAMA_EMBEDDING_COUNT_MISMATCH")
+            return vectors
+        single = data.get("embedding")
+        if isinstance(single, list) and single and len(inputs) == 1:
+            return [[float(v) for v in single]]
+        raise OllamaError("OLLAMA_EMPTY_EMBEDDINGS")
+
+
+def select_model_for_role(
+    role_id: str,
+    installed_models: list[str] | tuple[str, ...],
+    *,
+    fallback_model: str = DEFAULT_OLLAMA_MODEL,
+) -> str:
+    """Select the best available local Ollama model for a given agent role."""
+    installed = {str(m).strip() for m in installed_models if isinstance(m, str) and m.strip()}
+    prefs = DEFAULT_ROLE_MODEL_PREFERENCES.get(str(role_id or "").strip().upper(), ())
+    for candidate in prefs:
+        if candidate in installed:
+            return candidate
+    if fallback_model in installed:
+        return fallback_model
+    for candidate in DEFAULT_LOCAL_FALLBACK_MODELS:
+        if candidate in installed:
+            return candidate
+    return fallback_model
 
 
 def ensure_local_ollama_running(

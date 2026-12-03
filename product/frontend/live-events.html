@@ -2,6 +2,7 @@
 <html lang="tr">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>AI Proje Ofisi — Canlı Olay Paneli (SSE)</title>
   <link rel="stylesheet" href="/assets/tokens.css">
   <style>
@@ -11,12 +12,14 @@
     .top-nav { display: flex; gap: 10px; flex-wrap: wrap; }
     .top-nav a { padding: 6px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; }
     .top-nav a[aria-current="page"], .top-nav a:hover { background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
-    .bar { display: flex; gap: 8px; margin-bottom: 16px; }
-    input, .bar button { padding: 8px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+    .bar { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin-bottom: 16px; }
+    .bar label { display: grid; gap: 4px; font-size: 0.85rem; font-weight: 600; color: var(--ink); }
+    input, .bar button { min-height: 40px; padding: 8px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
     .bar button { cursor: pointer; background: var(--accent); border-color: var(--accent); color: #ffffff; font-weight: 600; }
     #status { font-size: 0.9rem; color: var(--muted); margin-bottom: 12px; }
+    .work-types { margin-bottom: 12px; font-size: 0.85rem; color: var(--muted); }
     ul { list-style: none; padding: 0; display: grid; gap: 8px; }
-    li { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; font-family: var(--font-mono); font-size: 0.85rem; }
+    li { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; font-family: var(--font-mono); font-size: 0.85rem; overflow-wrap: anywhere; }
   </style>
 </head>
 <body>
@@ -32,13 +35,17 @@
   <main>
   <h1>AI Proje Ofisi — Canlı Olay ve Çoklu Görev Paneli (Salt Okunur SSE)</h1>
   <div class="bar">
-    <input id="tenant" value="t1" placeholder="tenant_id">
-    <button id="connect">Bağlan (/api/events)</button>
+    <label for="tenant">Kiracı kimliği (tenant_id)
+      <input id="tenant" value="t1" autocomplete="off">
+    </label>
+    <button id="connect" type="button">Bağlan (/api/events)</button>
   </div>
-  <div id="status">Durum: Beklemede</div>
-  <div id="work-types" style="margin-bottom: 12px; font-size: 0.85rem; color: #cbd5e1;"></div>
-  <ul id="events"></ul>
-  <script>
+  <div id="status" role="status" aria-live="polite">Durum: Beklemede</div>
+  <div id="work-types" class="work-types"></div>
+  <ul id="events" aria-label="Canlı olay akışı"></ul>
+  <script type="module">
+    import { SUPPORTED_SSE_EVENTS } from "/office/modules/sse-client.js";
+
     let es = null;
     const statusEl = document.getElementById("status");
     const listEl = document.getElementById("events");
@@ -63,18 +70,8 @@
         if (listEl.childElementCount > 512) listEl.lastElementChild.remove();
       };
       es.onmessage = appendEvent;
-      [
-        "ObjectiveCreated",
-        "TaskCreated",
-        "Migration087Verified",
-        "MemoryPromoted",
-        "BudgetSettled",
-        "WorkerTaskClaimed",
-        "WorkerTaskAccepted",
-        "WorkerTaskRejected",
-        "WorkerTaskError"
-      ].forEach((t) => {
-        es.addEventListener(t, appendEvent);
+      SUPPORTED_SSE_EVENTS.forEach((eventName) => {
+        es.addEventListener(eventName, appendEvent);
       });
       es.addEventListener("resync_required", () => {
         listEl.replaceChildren();

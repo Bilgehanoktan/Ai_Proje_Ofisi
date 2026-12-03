@@ -52,6 +52,64 @@ class OllamaAdapterTests(unittest.TestCase):
         with self.assertRaises(OllamaError):
             client.generate("   ")
 
+    def test_strong_first_then_fallback_on_http_500_and_retries_strong_next_call(self):
+        client = OllamaClient(
+            default_model="qwen2.5-coder:7b",
+            fallback_models=("qwen2.5-coder:3b", "llama3.2:3b"),
+        )
+        attempted: list[str] = []
+        strong_fail_once = {"fail": True}
+
+        def fake_request(_method, _path, payload=None, *, timeout=None):
+            model = payload["model"]
+            attempted.append(model)
+            if model == "qwen2.5-coder:7b" and strong_fail_once["fail"]:
+                strong_fail_once["fail"] = False
+                raise OllamaError("OLLAMA_HTTP_500")
+            return {"model": model, "response": f"ok:{model}", "eval_count": 12}
+
+        client._request_json = fake_request  # type: ignore[method-assign]
+
+        first = client.generate("Birinci görev")
+        self.assertEqual(attempted, ["qwen2.5-coder:7b", "qwen2.5-coder:3b"])
+        self.assertEqual(first.model, "qwen2.5-coder:3b")
+        self.assertEqual(first.fallback_from, "qwen2.5-coder:7b")
+        self.assertEqual(first.to_dict().get("fallback_from"), "qwen2.5-coder:7b")
+
+        # Next call MUST try the strong model first again
+        second = client.generate("İkinci görev")
+        self.assertEqual(attempted, ["qwen2.5-coder:7b", "qwen2.5-coder:3b", "qwen2.5-coder:7b"])
+        self.assertEqual(second.model, "qwen2.5-coder:7b")
+        self.assertIsNone(second.fallback_from)
+        self.assertNotIn("fallback_from", second.to_dict())
+
+    def test_does_not_fallback_on_unreachable_and_fails_closed_when_all_500(self):
+        client = OllamaClient(
+            default_model="qwen2.5-coder:7b",
+            fallback_models=("qwen2.5-coder:3b",),
+        )
+        attempted: list[str] = []
+
+        def fail_unreachable(_method, _path, payload=None, *, timeout=None):
+            attempted.append(payload["model"])
+            raise OllamaError("OLLAMA_UNREACHABLE")
+
+        client._request_json = fail_unreachable  # type: ignore[method-assign]
+        with self.assertRaises(OllamaError):
+            client.generate("Deneme")
+        self.assertEqual(attempted, ["qwen2.5-coder:7b"])
+
+        attempted.clear()
+
+        def fail_all_500(_method, _path, payload=None, *, timeout=None):
+            attempted.append(payload["model"])
+            raise OllamaError("OLLAMA_HTTP_500")
+
+        client._request_json = fail_all_500  # type: ignore[method-assign]
+        with self.assertRaises(OllamaError):
+            client.generate("Deneme 2")
+        self.assertEqual(attempted, ["qwen2.5-coder:7b", "qwen2.5-coder:3b"])
+
 
 class LiveOfficeTaskRunnerTests(unittest.TestCase):
     def test_persisted_read_uses_kernel_attempt_for_independent_confirmation(self):

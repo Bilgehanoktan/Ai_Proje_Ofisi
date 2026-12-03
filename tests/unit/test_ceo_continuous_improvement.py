@@ -382,6 +382,109 @@ class CeoContinuousImprovementTests(unittest.TestCase):
         self.assertFalse(echo_verdict["accepted"])
         self.assertEqual(echo_verdict["reason"], "FAILED_SUBSTANTIVE_NON_ECHO_CONTENT")
 
+    def test_auto_kaizen_records_and_clears_last_auto_dispatch_error(self) -> None:
+        should_fail = {"value": True}
+
+        def _submitter(spec: dict[str, Any], _bearer: str | None) -> dict[str, Any]:
+            if should_fail["value"]:
+                raise RuntimeError("KERNEL_TASK_BAD_REQUEST")
+            return {"task_id": "task-ok-1"}
+
+        engine = CeoContinuousImprovementEngine(task_submitter=_submitter)
+        engine.set_auto_kaizen(True)
+        snap_err = engine.evaluate_company_state(runs=[])
+        self.assertEqual(snap_err["auto_dispatched_count"], 0)
+        self.assertIn("KERNEL_TASK_BAD_REQUEST", str(snap_err.get("last_auto_dispatch_error") or ""))
+
+        should_fail["value"] = False
+        snap_ok = engine.evaluate_company_state(runs=[])
+        self.assertEqual(snap_ok["auto_dispatched_count"], 1)
+        self.assertIsNone(snap_ok.get("last_auto_dispatch_error"))
+
+    def test_start_office_local_imports_validation_error_and_uses_utf8_for_wsl_subprocess(self) -> None:
+        import ast
+
+        script_path = Path(__file__).resolve().parents[2] / "scripts" / "operations" / "start_office_local.py"
+        src = script_path.read_text(encoding="utf-8")
+        tree = ast.parse(src)
+
+        imported_names: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    imported_names.add(alias.asname or alias.name)
+        self.assertIn("OfficeTaskValidationError", imported_names)
+
+        missing_utf8_lines: list[int] = []
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "run"
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "subprocess"
+            ):
+                kw = {k.arg: k.value for k in node.keywords if k.arg is not None}
+                if "text" in kw:
+                    enc = kw.get("encoding")
+                    if not (isinstance(enc, ast.Constant) and str(enc.value).lower() == "utf-8"):
+                        missing_utf8_lines.append(node.lineno)
+        self.assertEqual(missing_utf8_lines, [])
+
+    def test_configurable_auto_kaizen_limit_defaults_to_10_and_enforces_1_to_50(self) -> None:
+        dispatched: list[dict[str, Any]] = []
+        engine = CeoContinuousImprovementEngine(
+            task_submitter=lambda spec, _bearer: (
+                dispatched.append(spec) or {"task_id": f"task-{len(dispatched)}"}
+            ),
+        )
+        self.assertEqual(engine.snapshot()["max_auto_dispatches"], 10)
+
+        app = make_wsgi_app(
+            ceo_improvement_provider=lambda: engine.evaluate_company_state(runs=[]),
+            ceo_improvement_handler=lambda payload, bearer: engine.handle_action(
+                payload,
+                bearer_token=bearer,
+                state_provider=lambda: {"runs": []},
+            ),
+        )
+
+        # Out-of-range and invalid types rejected with 400
+        for bad in (0, 51, -3, True, "15", None):
+            st, _ = _wsgi_request(
+                app,
+                "POST",
+                "/api/ceo-improvement",
+                body={"action": "set_max_auto_dispatches", "max_auto_dispatches": bad},
+            )
+            self.assertEqual(st, "400 Bad Request")
+
+        # Valid update to 1 -> auto-kaizen dispatches 1 and caps at 1
+        st_set1, res_set1 = _wsgi_request(
+            app,
+            "POST",
+            "/api/ceo-improvement",
+            body={"action": "set_max_auto_dispatches", "max_auto_dispatches": 1},
+        )
+        self.assertEqual(st_set1, "200 OK")
+        self.assertEqual(res_set1["result"]["max_auto_dispatches"], 1)
+
+        engine.set_auto_kaizen(True)
+        engine.evaluate_company_state(runs=[])
+        engine.evaluate_company_state(runs=[])
+        self.assertEqual(len(dispatched), 1)
+
+        # Increasing limit to 25 while auto-kaizen is enabled dispatches the next task immediately
+        st_set25, res_set25 = _wsgi_request(
+            app,
+            "POST",
+            "/api/ceo-improvement",
+            body={"action": "set_max_auto_dispatches", "max_auto_dispatches": 25},
+        )
+        self.assertEqual(st_set25, "200 OK")
+        self.assertEqual(res_set25["result"]["max_auto_dispatches"], 25)
+        self.assertEqual(len(dispatched), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

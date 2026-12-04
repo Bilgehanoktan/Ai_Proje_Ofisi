@@ -1207,6 +1207,33 @@ body.privacy-mask .run-meta:hover {
   background: #64748b;
 }
 
+.budget-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.budget-legend-item::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  margin-right: 5px;
+  vertical-align: -1px;
+}
+
+.budget-legend-item.spent::before {
+  background: #215246;
+}
+
+.budget-legend-item.held::before {
+  background: #64748b;
+}
+
 .budget-alert {
   margin: 6px 0 0;
   padding: 6px 8px;

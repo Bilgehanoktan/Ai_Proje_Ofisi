@@ -44,6 +44,18 @@ class ThemeAndPrivacyMaskTests(unittest.TestCase):
         self.assertIn("deriveAgentSubstep", canvas_js)
         self.assertIn("data-theme", canvas_js)
 
+    def test_expand_mode_sets_inert_and_budget_has_legend_and_no_dead_agent_detail(self):
+        main_js = (FRONTEND / "office" / "modules" / "main.js").read_text(encoding="utf-8")
+        panels_js = (FRONTEND / "office" / "modules" / "panels.js").read_text(encoding="utf-8")
+        office_css = (FRONTEND / "assets" / "office.css").read_text(encoding="utf-8")
+        self.assertIn(".inert =", main_js)
+        self.assertIn("budget-legend", panels_js)
+        self.assertIn(".budget-legend", office_css)
+        self.assertFalse(
+            (FRONTEND / "office" / "modules" / "agent-detail.js").exists(),
+            "Kullanılmayan agent-detail.js kaldırılmalı",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

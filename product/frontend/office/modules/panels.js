@@ -672,6 +672,16 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
     heldFill.style.width = `${heldPct.toFixed(1)}%`;
     bar.append(spentFill, heldFill);
     meter.append(bar);
+    const legend = doc.createElement('div');
+    legend.className = 'budget-legend';
+    const spentTag = doc.createElement('span');
+    spentTag.className = 'budget-legend-item spent';
+    spentTag.textContent = `Harcanan: ${spent}`;
+    const heldTag = doc.createElement('span');
+    heldTag.className = 'budget-legend-item held';
+    heldTag.textContent = `Blokeli: ${held}`;
+    legend.append(spentTag, heldTag);
+    meter.append(legend);
     if (budget.blocked_by_unknown) {
       const alert = doc.createElement('p');
       alert.className = 'budget-alert';

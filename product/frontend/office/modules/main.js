@@ -159,10 +159,21 @@ document.getElementById('zoom-reset').onclick = () => setZoom(100);
 const officeEl = document.getElementById('office');
 const expandBtn = document.getElementById('expand');
 function setExpanded(on) {
-  officeEl.classList.toggle('expanded', on);
-  expandBtn.setAttribute('aria-pressed', String(on));
-  expandBtn.textContent = on ? 'Küçült' : 'Büyüt';
-  document.body.style.overflow = on ? 'hidden' : '';
+  const active = Boolean(on);
+  officeEl.classList.toggle('expanded', active);
+  expandBtn.setAttribute('aria-pressed', String(active));
+  expandBtn.textContent = active ? 'Küçült' : 'Büyüt';
+  document.body.style.overflow = active ? 'hidden' : '';
+  const layoutEl = officeEl.parentElement;
+  for (const sibling of Array.from(layoutEl?.children || [])) {
+    if (sibling !== officeEl && 'inert' in sibling) {
+      sibling.inert = active;
+    }
+  }
+  const navEl = document.querySelector('.app > nav');
+  if (navEl && 'inert' in navEl) navEl.inert = active;
+  const headerEl = document.querySelector('.site-header');
+  if (headerEl && 'inert' in headerEl) headerEl.inert = active;
 }
 expandBtn.onclick = () => setExpanded(!officeEl.classList.contains('expanded'));
 

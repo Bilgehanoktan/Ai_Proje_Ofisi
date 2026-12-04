@@ -1,5 +1,5 @@
 import { ROLES, ROLE_ID_TO_SCENE_KEY } from './office-canvas.js';
-import { RUN_STATE_LABELS, deriveAgentSubstep } from './office-state.js';
+import { RUN_STATE_LABELS, buildPlanGraphStages, deriveAgentSubstep } from './office-state.js';
 
 export const AGENT_STATE_LABELS = {
   IDLE: 'Boşta (IDLE)',
@@ -455,16 +455,38 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
         const totalTokens = children.reduce((acc, c) => acc + Number(c.exec_result?.eval_count || 0), 0);
         const totalMs = children.reduce((acc, c) => acc + Number(c.exec_result?.total_duration_ms || 0), 0);
         const acceptedChildren = children.filter((c) => c.state === 'ACCEPTED').length;
-        treeBox.querySelector('.run-tree-head').textContent =
+        const planGraph = buildPlanGraphStages(run, children);
+        const treeHead = treeBox.querySelector('.run-tree-head');
+        treeHead.textContent =
           `Delegasyon Ağacı · ${acceptedChildren}/${children.length} alt görev kabul · ${totalTokens} token · ${totalMs} ms`;
+        let planBar = treeBox.querySelector('.plan-graph-bar');
+        if (!planBar) {
+          planBar = doc.createElement('div');
+          planBar.className = 'plan-graph-bar';
+          treeHead.after(planBar);
+        }
+        planBar.replaceChildren();
+        const planBadge = doc.createElement('span');
+        planBadge.className = `plan-badge ${planGraph.planConsistent ? 'ok' : 'warn'}`;
+        planBadge.textContent = planGraph.planId
+          ? `Kernel Plan: ${String(planGraph.planId).slice(0, 12)} · ${planGraph.planConsistent ? 'Tek Plan Doğrulandı' : 'Plan Bağı Uyuşmazlığı'}`
+          : 'Yerel Koşu · Kernel Plan Bağı Yok';
+        const stageSummary = doc.createElement('span');
+        stageSummary.className = 'run-tree-stage';
+        stageSummary.textContent = `${planGraph.stages.length} aşama`;
+        planBar.append(planBadge, stageSummary);
         const treeList = treeBox.querySelector('.run-tree-list');
         treeList.replaceChildren();
-        children.filter((child) => visibleIds.has(child.task_id)).forEach((child) => {
+        planGraph.stages.forEach((stageNodes, stageIdx) => {
+          stageNodes.filter((child) => visibleIds.has(child.task_id)).forEach((child) => {
           const li = doc.createElement('li');
           li.className = 'run-tree-node';
           li.dataset.state = child.state;
           const top = doc.createElement('div');
           top.className = 'run-tree-node-top';
+          const stageTag = doc.createElement('span');
+          stageTag.className = 'run-tree-stage';
+          stageTag.textContent = `Aşama ${stageIdx + 1}`;
           const taskButton = doc.createElement('button');
           taskButton.type = 'button';
           taskButton.textContent = child.title;
@@ -472,7 +494,7 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
           const badgeSpan = doc.createElement('span');
           badgeSpan.className = 'run-tree-status';
           badgeSpan.textContent = taskStatus(child);
-          top.append(taskButton, badgeSpan);
+          top.append(stageTag, taskButton, badgeSpan);
           const sub = doc.createElement('small');
           sub.className = 'run-tree-node-meta';
           const cTok = child.exec_result ? `${child.exec_result.eval_count || 0} token · ${child.exec_result.total_duration_ms || 0} ms` : 'bekliyor';
@@ -492,6 +514,7 @@ export function createPanelsController(doc, { onSelectAgent, onMemoryAction, onK
             li.append(prerequisiteLink);
           }
           treeList.append(li);
+          });
         });
       } else {
         treeBox?.remove();

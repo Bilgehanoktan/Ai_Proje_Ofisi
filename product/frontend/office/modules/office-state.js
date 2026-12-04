@@ -134,3 +134,41 @@ export function buildCandidateRoleDraft(input = {}) {
     markdown: bounded.join('\n'),
   };
 }
+
+/**
+ * CEO alt görevlerini tek sürümlü Kernel planından (plan_id + depends_on_task_id) aşamalı iş grafiğine çevirir.
+ */
+export function buildPlanGraphStages(parentRun, childRuns = []) {
+  const children = Array.isArray(childRuns) ? childRuns : [];
+  const planId = parentRun?.db_receipt?.plan_id || null;
+  const byId = new Map(children.map((c) => [c.task_id, c]));
+  const memo = new Map();
+
+  function stageOf(taskId, trail) {
+    if (memo.has(taskId)) return memo.get(taskId);
+    const node = byId.get(taskId);
+    const dep = node?.depends_on_task_id;
+    if (!dep || !byId.has(dep) || trail.has(dep)) {
+      memo.set(taskId, 0);
+      return 0;
+    }
+    const nextTrail = new Set(trail);
+    nextTrail.add(taskId);
+    const depth = 1 + stageOf(dep, nextTrail);
+    memo.set(taskId, depth);
+    return depth;
+  }
+
+  let planConsistent = Boolean(planId);
+  const stages = [];
+  for (const child of children) {
+    const childPlanId = child?.db_receipt?.plan_id || null;
+    if (!planId || childPlanId !== planId) {
+      planConsistent = false;
+    }
+    const idx = stageOf(child.task_id, new Set([child.task_id]));
+    while (stages.length <= idx) stages.push([]);
+    stages[idx].push(child);
+  }
+  return { planId, planConsistent, stages };
+}

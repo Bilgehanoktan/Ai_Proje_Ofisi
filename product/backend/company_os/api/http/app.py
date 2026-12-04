@@ -328,6 +328,7 @@ def make_wsgi_app(
     ceo_reports_provider=None,
     ceo_report_reader=None,
     delivery_decision_handler=None,
+    plan_graphs_provider=None,
 ):
     """Returns a WSGI application serving read-only views, SSE stream, MOD-012..014 APIs,
     and optional loopback-checked office task, memory promotion, and external effect handlers."""
@@ -690,6 +691,10 @@ def make_wsgi_app(
             else:
                 payload = CeoContinuousImprovementEngine().evaluate_company_state()
             return _json_response(start_response, payload)
+
+        if path == "/api/plan-graph":
+            graphs = plan_graphs_provider() if plan_graphs_provider is not None else []
+            return _json_response(start_response, {"plan_graphs": list(graphs)})
 
         if path == "/api/progress":
             from company_os.projections.progress import load_progress

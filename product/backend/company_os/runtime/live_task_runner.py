@@ -31,6 +31,8 @@ from company_os.engine.ollama_adapter import (
 from company_os.projections.sse_stream import ProjectionEvent
 from company_os.runtime.agent_instances import AgentInstanceRegistry, AgentState
 from company_os.runtime.deliverables_store import OfficeDeliverablesStore
+from company_os.runtime.sandbox_guard import SandboxGuard
+from company_os.runtime.supervisor_bridge import SupervisorBridge
 from company_os.runtime.worker_daemon import AutonomousWorkerDaemon, DaemonState
 
 ALLOWED_WORK_TYPES = frozenset({"SOFTWARE", "RESEARCH", "SPREADSHEET", "OBLIGATION"})
@@ -422,6 +424,8 @@ class LiveOfficeTaskRunner:
         canonical_software_runner: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
         canonical_software_ready: Callable[[dict[str, str]], bool] | None = None,
         canonical_software_acceptor: Callable[[dict[str, Any], str | None], dict[str, Any]] | None = None,
+        supervisor_bridge: SupervisorBridge | None = None,
+        sandbox_guard: SandboxGuard | None = None,
         verifier: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] = verify_office_task_output,
         poll_interval_seconds: float = 0.5,
         max_consecutive_errors: int = 5,
@@ -453,6 +457,8 @@ class LiveOfficeTaskRunner:
         self._project_id = project_id
         self._verifier = verifier
         self._canonical_software_runner = canonical_software_runner
+        self._supervisor_bridge = supervisor_bridge
+        self._sandbox_guard = sandbox_guard
         self._canonical_software_ready = canonical_software_ready
         self._canonical_software_acceptor = canonical_software_acceptor
         self._lock = threading.Lock()
@@ -1650,6 +1656,82 @@ class LiveOfficeTaskRunner:
             ids.extend(parent_ids)
             return [self._tasks[tid].to_dict() for tid in ids if tid in self._tasks]
 
+    def build_plan_graphs(self, *, limit: int = 12) -> list[dict[str, Any]]:
+        """Project CEO delegation trees into single-version Kernel plan DAGs."""
+        with self._lock:
+            children_by_parent: dict[str, list[OfficeTaskRecord]] = {}
+            for tid in self._task_order:
+                rec = self._tasks.get(tid)
+                if rec is not None and rec.parent_task_id:
+                    children_by_parent.setdefault(rec.parent_task_id, []).append(rec)
+
+            graphs: list[dict[str, Any]] = []
+            for tid in self._task_order:
+                parent = self._tasks.get(tid)
+                if parent is None or parent.parent_task_id is not None:
+                    continue
+                children = children_by_parent.get(tid) or []
+                if not children:
+                    continue
+                parent_plan_id = (parent.db_receipt or {}).get("plan_id")
+                by_id = {c.task_id: c for c in children}
+                memo: dict[str, int] = {}
+
+                def _stage_of(task_id: str, trail: set[str]) -> int:
+                    if task_id in memo:
+                        return memo[task_id]
+                    node = by_id.get(task_id)
+                    dep = node.depends_on_task_id if node is not None else None
+                    if not dep or dep not in by_id or dep in trail:
+                        memo[task_id] = 0
+                        return 0
+                    val = 1 + _stage_of(dep, trail | {task_id})
+                    memo[task_id] = val
+                    return val
+
+                nodes = []
+                edges = []
+                consistent = bool(parent_plan_id)
+                for child in reversed(children):
+                    child_plan_id = (child.db_receipt or {}).get("plan_id")
+                    if not parent_plan_id or child_plan_id != parent_plan_id:
+                        consistent = False
+                    stage = _stage_of(child.task_id, {child.task_id})
+                    nodes.append(
+                        {
+                            "task_id": child.task_id,
+                            "title": child.title,
+                            "role_id": child.role_id,
+                            "work_type": child.work_type,
+                            "state": child.state,
+                            "stage": stage,
+                            "depends_on_task_id": child.depends_on_task_id,
+                            "plan_id": child_plan_id,
+                            "kernel_task_id": (child.db_receipt or {}).get("task_id"),
+                        }
+                    )
+                    if child.depends_on_task_id and child.depends_on_task_id in by_id:
+                        edges.append(
+                            {
+                                "from_task_id": child.depends_on_task_id,
+                                "to_task_id": child.task_id,
+                                "kind": "DEPENDS_ON",
+                            }
+                        )
+                graphs.append(
+                    {
+                        "parent_task_id": parent.task_id,
+                        "title": parent.title,
+                        "plan_id": parent_plan_id,
+                        "plan_consistent": consistent,
+                        "nodes": nodes,
+                        "edges": edges,
+                    }
+                )
+                if len(graphs) >= limit:
+                    break
+            return graphs
+
     def recent_events(self) -> list[ProjectionEvent]:
         with self._lock:
             return list(self._events)
@@ -1666,6 +1748,37 @@ class LiveOfficeTaskRunner:
                     "CANONICAL_ADAPTER_CONFIGURED"
                     if self._canonical_software_runner is not None
                     else "LOCAL_STRUCTURAL_ONLY"
+                ),
+                "supervisor_bridge": {
+                    "canonical_runner_bound": self._canonical_software_runner is not None,
+                    "canonical_ready_bound": self._canonical_software_ready is not None,
+                    "canonical_acceptor_bound": self._canonical_software_acceptor is not None,
+                    **(
+                        self._supervisor_bridge.status()
+                        if self._supervisor_bridge is not None
+                        else {
+                            "admissions_bound": False,
+                            "launch_controller_bound": False,
+                            "enrollment_bound": False,
+                            "ready": False,
+                            "verified_launches": 0,
+                            "last_tuple_digest": None,
+                        }
+                    ),
+                },
+                "sandbox_boundaries": (
+                    self._sandbox_guard.status_summary()
+                    if self._sandbox_guard is not None
+                    else {
+                        "configured": False,
+                        "phases": {
+                            "D1_workspace_boundary": {"active": False},
+                            "D2_tool_broker_allowlist": {"active": False},
+                            "D3_https_allowlist": {"active": False},
+                            "D4_patch_boundary": {"active": False},
+                            "D5_independent_verifier": {"active": True, "separate_principal_required": True},
+                        },
+                    }
                 ),
                 "queued": queued,
                 "processed": self._daemon.stats.processed,

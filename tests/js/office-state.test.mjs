@@ -6,6 +6,7 @@ import {
   RUN_STATE_LABELS,
   buildCandidateRoleDraft,
   buildDryRunPreview,
+  buildPlanGraphStages,
   countPendingApprovals,
   deriveAgentSubstep,
 } from '../../product/frontend/office/modules/office-state.js';
@@ -103,4 +104,24 @@ test('087 aday rol tasarımcısı 60 satırı aşmayan ve grant üretmeyen tasla
   assert.match(draft.markdown, /EXP-05/);
   assert.match(draft.markdown, /YAPMA/);
   assert.match(draft.markdown, /CANDIDATE/);
+});
+
+test('tek sürümlü Kernel plan iş grafiği aşamaları ve plan bütünlüğünü hesaplar', () => {
+  const parent = { task_id: 'p1', db_receipt: { plan_id: 'plan-42' } };
+  const children = [
+    { task_id: 'c1', role_id: 'EXP-01', state: 'ACCEPTED', db_receipt: { plan_id: 'plan-42' } },
+    { task_id: 'c2', role_id: 'QA-01', state: 'RUNNING', depends_on_task_id: 'c1', db_receipt: { plan_id: 'plan-42' } },
+  ];
+  const graph = buildPlanGraphStages(parent, children);
+  assert.equal(graph.planId, 'plan-42');
+  assert.equal(graph.planConsistent, true);
+  assert.equal(graph.stages.length, 2);
+  assert.equal(graph.stages[0][0].task_id, 'c1');
+  assert.equal(graph.stages[1][0].task_id, 'c2');
+
+  const mismatched = buildPlanGraphStages(parent, [
+    ...children,
+    { task_id: 'c3', role_id: 'EXP-02', state: 'QUEUED', db_receipt: { plan_id: 'plan-other' } },
+  ]);
+  assert.equal(mismatched.planConsistent, false);
 });

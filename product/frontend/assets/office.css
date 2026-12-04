@@ -1133,6 +1133,45 @@ body.privacy-mask .run-meta:hover {
   margin-bottom: 8px;
 }
 
+.plan-graph-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.plan-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.plan-badge.ok {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+.plan-badge.warn {
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+}
+
+.run-tree-stage {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--surface-muted);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
 .run-tree-list {
   list-style: none;
   margin: 0;

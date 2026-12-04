@@ -1788,6 +1788,7 @@ def main(*, canonical_software_runner=None, supervisor_admissions=None, canonica
         snap["ollama"] = ollama_client.check_health(timeout=1.5)
         snap["worker_runner"] = runner.status_summary()
         snap["office_runs"] = runner.list_runs(limit=30)
+        snap["plan_graphs"] = runner.build_plan_graphs(limit=12)
         snap["memory_promotions"] = coordinator.list_promotions()
         snap["budget"] = coordinator.budget_summary()
         snap["external_effects"] = coordinator.list_effects()
@@ -1880,6 +1881,7 @@ def main(*, canonical_software_runner=None, supervisor_admissions=None, canonica
             bearer_token=bearer,
             reason=str(payload.get("reason") or ""),
         ),
+        plan_graphs_provider=runner.build_plan_graphs,
     )
     url_office = f"http://{args.host}:{args.port}/"
     url_events = f"http://{args.host}:{args.port}/live-events"
